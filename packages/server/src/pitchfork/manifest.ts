@@ -55,7 +55,6 @@ host = "127.0.0.1"
 `;
 }
 
-// Pitchfork limits project labels to 63 characters.
 export function projectLabel(instanceDirectory: string) {
   return basename(instanceDirectory)
     .toLowerCase()
@@ -87,8 +86,6 @@ function daemonRun(spec: DaemonSpec) {
   return environment === "" ? command : `${environment} ${command}`;
 }
 
-// Pitchfork rejects instance hostnames when its `dir` is a separate worktree,
-// so each daemon keeps the instance directory and changes into its workload.
 export function daemonEntry(
   deploymentId: string,
   spec: DaemonSpec,

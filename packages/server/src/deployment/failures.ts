@@ -5,7 +5,6 @@ import { DeployFailure } from "../api";
 import { runAbortable } from "../exec";
 import type { DeployStage } from "./record";
 
-// Subprocess output can name paths or secrets, so only a plain sentence passes.
 export const SAFE_DETAIL = /^(?=[^\n]* )[A-Za-z0-9 ,.'()-]{1,120}$/u;
 
 export const stageMessage: Record<DeployStage, string> = {
@@ -45,8 +44,6 @@ export class HostFailure extends Data.TaggedError("HostFailure")<{
   message: string;
 }> {}
 
-// Renders one crafted sentence at the deployment stage; anything the
-// sentence filters would leak, so it falls back to the stage's fixed text.
 export const stagedFailure = (stage: DeployStage, message: string) =>
   new DeployFailure({
     stage,

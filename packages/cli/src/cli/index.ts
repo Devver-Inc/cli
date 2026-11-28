@@ -28,8 +28,6 @@ import {
 import { root } from "./root";
 import { runUpdate } from "./update";
 
-// Expected failures already carry a user-facing message, so the process edge
-// prints it and marks it reported to suppress duplicate cause logging.
 const printExpected = (error: {
   readonly message: string;
   [Runtime.errorReported]?: boolean;
@@ -85,7 +83,6 @@ const isConsoleMember = (
   property: PropertyKey
 ): property is keyof Console.Console => property in target;
 
-// Compiled Windows executables can report import.meta.main as false.
 declare const DEVVER_STANDALONE_ENTRY: boolean;
 if (
   import.meta.main ||

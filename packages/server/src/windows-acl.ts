@@ -6,9 +6,6 @@ import { isAlreadyExists } from "./fs-errors";
 
 const ROOT = "devver";
 
-// Windows PowerShell 5.1 is present on every supported Windows host and its
-// .NET Framework exposes Directory.CreateDirectory(path, DirectorySecurity),
-// the overload that applies a DACL at creation time.
 async function powershell(script: string, variables: Record<string, string>) {
   try {
     const result = await execute(
@@ -112,11 +109,6 @@ Confirm-Private $path 'directory' $true
 Write-Output $path
 `;
 
-// Windows PowerShell 5.1 writes a JSON array to the pipeline as one item with
-// enumeration suppressed, so neither `@(...)` nor `ForEach-Object` unrolls it:
-// the loop variable binds the whole array and `$entry.path` member-enumerates
-// every path into one space-joined string. Assigning first, then indexing by
-// position, does not depend on pipeline enumeration at all.
 const VERIFY_ENTRIES = `
 $ErrorActionPreference = 'Stop'
 ${CHECK_ENTRY}

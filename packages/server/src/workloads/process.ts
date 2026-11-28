@@ -16,8 +16,6 @@ const UNSAFE_COMMAND = /["'`$;&|<>(){}\\\r\n]/u;
 const PORT_PLACEHOLDER = `\${PORT}`;
 const INSTALL_TIMEOUT_MS = 120_000;
 const INSTALL_MAX_BUFFER = 16 * 1024 * 1024;
-// npm-style processes forward SIGTERM to their children unreliably; the
-// spawner escalates to SIGKILL so an interrupted install truly ends.
 const FORCE_KILL_AFTER_MS = 10_000;
 const packageScripts = Schema.decodeUnknownSync(
   Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })
@@ -30,8 +28,6 @@ const lockfiles = new Map([
   ["bun", "bun.lock"],
 ]);
 
-// A preparation failure carries one of the plain sentences this module
-// constructs; subprocess output never reaches it.
 export class ProcessPrepareFailure extends Data.TaggedError(
   "ProcessPrepareFailure"
 )<{

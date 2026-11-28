@@ -88,7 +88,6 @@ const serveOnListener = (name: string) =>
           if (!(isNodeRequest(source) && isSameOrigin(source, origin))) {
             return HttpServerResponse.text("Forbidden", { status: 403 });
           }
-          // Effect's router ignores query strings and returns 404 for wrong methods.
           if (
             source.url !== undefined &&
             source.url.startsWith(`${API_PATH}/identity`) &&
@@ -109,9 +108,6 @@ const serveOnListener = (name: string) =>
         }),
       { global: true }
     );
-    // The deployment service satisfies the handlers' typed requirements
-    // per request: request-level dependencies come from one composed layer,
-    // so the server edge builds the whole stack exactly once.
     const transports = Layer.mergeAll(FetchHttpClient.layer, childProcesses);
     const instanceServices = instanceServicesLayer(name).pipe(
       Layer.provide(transports)
@@ -167,7 +163,6 @@ function parsePort(input: string | undefined) {
   return port;
 }
 
-// Compiled Windows executables can report import.meta.main as false.
 declare const DEVVER_STANDALONE_ENTRY: boolean;
 if (
   import.meta.main ||

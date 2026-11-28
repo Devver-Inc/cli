@@ -11,10 +11,6 @@ import type { DeploymentSpecification } from "./specification";
 
 export type DeploymentKind = DeploymentSpecification["kind"];
 
-// The capability that prepares a workload from the deployment specification.
-// The runtime selects an implementation per deployment from decoded data and
-// provides it locally to the operation; an implementation receiving another
-// kind has been composed incorrectly and fails closed instead of guessing.
 export interface WorkloadPreparer {
   readonly prepare: (
     specification: DeploymentSpecification,

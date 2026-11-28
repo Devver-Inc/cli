@@ -39,7 +39,6 @@ async function stopDarwin(name: string) {
       throw error;
     }
   }
-  // bootout is asynchronous: PASS only when the job is really gone.
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     try {

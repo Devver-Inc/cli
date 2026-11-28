@@ -34,7 +34,6 @@ export async function requirePrivateDirectory(path: string) {
   }
 }
 
-// Pitchfork changes its own state directories to 0755 while running.
 export async function restorePrivateDirectory(path: string) {
   await create(path);
   if (process.platform === "win32") {
