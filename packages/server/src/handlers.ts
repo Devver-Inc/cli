@@ -90,6 +90,58 @@ export const deploymentHandlers = HttpApiBuilder.group(
           )
         )
       )
+      .handle("remove", ({ params }) =>
+        Effect.gen(function* () {
+          const deployments = yield* Deployments;
+          const removed = yield* deployments
+            .remove(params.deploymentId)
+            .pipe(
+              Effect.mapError((error) =>
+                error instanceof DeployFailure
+                  ? error
+                  : serverFailure(
+                      "server: deployment cleanup could not be completed"
+                    )
+              )
+            );
+          return removed
+            ? { removed: params.deploymentId }
+            : yield* new DeploymentNotFound({
+                message: "Deployment not found",
+              });
+        })
+      )
+      .handle("removeService", ({ params }) =>
+        Effect.gen(function* () {
+          const deployments = yield* Deployments;
+          yield* deployments
+            .removeService(params.serviceId)
+            .pipe(
+              Effect.mapError((error) =>
+                error instanceof DeployFailure
+                  ? error
+                  : serverFailure(
+                      "server: service membership could not be removed"
+                    )
+              )
+            );
+          return { removed: params.serviceId };
+        })
+      )
+      .handle("apps", () =>
+        Effect.flatMap(Deployments, (deployments) => deployments.apps).pipe(
+          Effect.mapError(() =>
+            serverFailure("server: apps could not be listed")
+          )
+        )
+      )
+      .handle("services", () =>
+        Effect.flatMap(Deployments, (deployments) => deployments.services).pipe(
+          Effect.mapError(() =>
+            serverFailure("server: services could not be listed")
+          )
+        )
+      )
       .handle("list", () =>
         Effect.flatMap(Deployments, (deployments) =>
           deployments.statuses.pipe(

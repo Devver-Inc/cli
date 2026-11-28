@@ -6,6 +6,10 @@ import {
   HttpApiSchema,
 } from "effect/http-api";
 
+import {
+  CompositionNameSchema,
+  CompositionSchema,
+} from "./deployment/composition";
 import { DeployStageSchema } from "./deployment/record";
 
 export const CONTROL_PROTOCOL_VERSION = 1;
@@ -26,6 +30,7 @@ export const DisplayName = Schema.String.check(
 export const DeployRequest = Schema.Struct({
   source: Schema.String.check(Schema.isNonEmpty()),
   commit: Commit,
+  service: Schema.optional(CompositionNameSchema),
 });
 
 export const MergeRequest = Schema.Struct({
@@ -40,6 +45,7 @@ export const DeploymentResponse = Schema.Struct({
   parentDeploymentId: Schema.NullOr(DeploymentId),
   secondParentDeploymentId: Schema.NullOr(DeploymentId),
   url: Schema.String,
+  composition: Schema.optional(CompositionSchema),
 });
 
 export const DeploymentStatuses = Schema.Array(
@@ -55,6 +61,18 @@ export const DeploymentStatuses = Schema.Array(
     status: Schema.Literals(["preparing", "ready", "failed", "degraded"]),
     stage: Schema.NullOr(DeployStageSchema),
     url: Schema.NullOr(Schema.String),
+    appId: Schema.optional(DeploymentId),
+    appName: Schema.optional(CompositionNameSchema),
+    serviceId: Schema.optional(DeploymentId),
+    serviceName: Schema.optional(CompositionNameSchema),
+    dependencies: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          service: CompositionNameSchema,
+          deploymentId: DeploymentId,
+        })
+      )
+    ),
   })
 );
 
@@ -123,6 +141,46 @@ export const api = HttpApi.make("DevverControl")
           payload: Schema.Struct({ displayName: DisplayName }),
           success: Schema.Struct({ displayName: DisplayName }),
           error: [DeploymentNotFound, DeployFailure],
+        })
+      )
+      .add(
+        HttpApiEndpoint.delete("remove", "/deployments/:deploymentId", {
+          params: Schema.Struct({ deploymentId: DeploymentId }),
+          success: Schema.Struct({ removed: DeploymentId }),
+          error: [DeploymentNotFound, DeployFailure],
+        })
+      )
+      .add(
+        HttpApiEndpoint.delete("removeService", "/services/:serviceId", {
+          params: Schema.Struct({ serviceId: DeploymentId }),
+          success: Schema.Struct({ removed: DeploymentId }),
+          error: DeployFailure,
+        })
+      )
+      .add(
+        HttpApiEndpoint.get("apps", "/apps", {
+          success: Schema.Array(
+            Schema.Struct({
+              appId: DeploymentId,
+              appName: CompositionNameSchema,
+              repositoryId: Schema.NullOr(Schema.String),
+            })
+          ),
+          error: DeployFailure,
+        })
+      )
+      .add(
+        HttpApiEndpoint.get("services", "/services", {
+          success: Schema.Array(
+            Schema.Struct({
+              serviceId: DeploymentId,
+              appId: DeploymentId,
+              serviceName: CompositionNameSchema,
+              repositoryId: Schema.String,
+              selector: Schema.String,
+            })
+          ),
+          error: DeployFailure,
         })
       )
       .add(
