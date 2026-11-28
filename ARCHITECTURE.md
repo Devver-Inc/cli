@@ -94,6 +94,12 @@ An Effect Semaphore serializes operations on one engine. A scoped SQLite owner c
 
 ## Invariants
 
+## Service composition
+
+Composition metadata lives in the deployment store, not the engine journals. `deployment/composition.ts` owns the schemas: `CompositionIntent` is the per-deployment declaration decoded from `.devver.yaml` (`app`, `service`, `root`, `selector`, `depends_on`, `bindings`), and `Composition` is the resolved record (`appId`/`appName`, `serviceId`/`serviceName`, frozen producer pins, resolved build/runtime binding values). `deployment-store.ts` persists apps, services, per-deployment composition snapshots and active connections in its own tables. `resolveComposition` runs in one transaction: it finds or creates the app (explicit name, or the automatic `repo-<name>-<id>` app for the repository), registers the service, selects each dependency's producer — the explicit `deploymentId` when given, otherwise the newest ready deployment of that service in the app — rejects dependency cycles, freezes the exact producer IDs, resolves binding values to producer URLs and returns the immutable `Composition` before any workload runs. Resolution never reads committed config again afterwards; restarts replay the stored snapshot. Removing a service's last live deployment retires the service and, when empty, its app (an `active` flag, so historical rows stay readable); removal of a deployment that still has consumers is refused.
+
+The runtime only sees resolved values: `deployment/resources.ts` passes composition build/runtime environments and the fnox config directory into the workload providers; `workloads/fnox.ts` owns the fnox boundary — committed age-only encrypted config, an owner-only identity outside the checkout, a clean `/usr/bin/env -i` launch with an isolated per-deployment `FNOX_CONFIG_DIR`, and a preflight that verifies the config is committed and decryptable before the process starts. Secrets never enter install/build commands, manifests, worktrees or logs.
+
 - Effect v4 throughout: `effect/http` for HTTP, Effects for subprocesses, resource lifetimes and errors, Effect Schema at every trust boundary. Pure domain logic stays pure.
 - Unknown data is decoded, never asserted. Decoded types stay readonly; writers build new objects rather than mutating persisted state.
 - Secrets never reach logs or error causes, and corrupt secret stores are reported as unusable rather than silently replaced.

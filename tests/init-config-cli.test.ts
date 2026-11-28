@@ -44,8 +44,8 @@ test("init and cloud deploy reject unsupported or missing configs without writin
     HTTP_PROXY: "http://127.0.0.1:1",
     HTTPS_PROXY: "http://127.0.0.1:1",
   };
-  const run = async (command: string) => {
-    const child = Bun.spawn(["bun", "run", cli, command], {
+  const run = async (command: string, args: string[] = []) => {
+    const child = Bun.spawn(["bun", "run", cli, command, ...args], {
       cwd: project,
       env,
       stdout: "pipe",
@@ -71,6 +71,13 @@ test("init and cloud deploy reject unsupported or missing configs without writin
     expect(existsSync(join(project, ".devver.yaml"))).toBe(false);
     expect(existsSync(join(project, ".gitignore"))).toBe(false);
 
+    const unsupportedSelector = await run("deploy", ["--service", "frontend"]);
+    expect(unsupportedSelector.status).not.toBe(0);
+    expect(unsupportedSelector.output).toContain(
+      "--service is only supported for local deployments"
+    );
+    expect(unsupportedSelector.output).not.toContain("fetch failed");
+
     const cloudInit = await run("init");
     expect(cloudInit.status).not.toBe(0);
     expect(cloudInit.output).toContain(
@@ -86,6 +93,18 @@ test("init and cloud deploy reject unsupported or missing configs without writin
       "No target selected. Run 'devver attach <url>'"
     );
     expect(readFileSync(configPath, "utf-8")).toBe("{}");
+
+    const id = localTarget["local-target"].instanceId;
+    const noTargetRemove = await run("remove", [id]);
+    expect(noTargetRemove.status).not.toBe(0);
+    expect(noTargetRemove.output).toContain(
+      "Attach a local server before removing deployments"
+    );
+    const noTargetServiceRemove = await run("service", ["remove", id]);
+    expect(noTargetServiceRemove.status).not.toBe(0);
+    expect(noTargetServiceRemove.output).toContain(
+      "Attach a local server before removing services"
+    );
 
     writeFileSync(
       join(project, "package.json"),
@@ -129,6 +148,12 @@ test("init and cloud deploy reject unsupported or missing configs without writin
     expect(readFileSync(join(project, ".devver.yaml"), "utf-8")).toBe(
       "not: valid config\n"
     );
+    const named =
+      "app: demo\nservice: frontend\nroot: apps/web\nprocess:\n  run: npm run dev\n";
+    writeFileSync(join(project, ".devver.yaml"), named);
+    expect((await run("init")).status).toBe(0);
+    expect(readFileSync(join(project, ".devver.yaml"), "utf-8")).toBe(named);
+    expect(readFileSync(configPath, "utf-8")).toBe(before);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
