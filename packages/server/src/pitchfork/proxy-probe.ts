@@ -5,7 +5,6 @@ const DEADLINE = 10_000;
 const INTERVAL = 200;
 const TIMEOUT = 1000;
 
-// Pitchfork reports its configured port even if another process bound it.
 export const proxyAnswers = (port: number) =>
   Effect.gen(function* () {
     const client = HttpClient.withScope(yield* HttpClient.HttpClient);

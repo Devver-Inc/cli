@@ -42,9 +42,6 @@ export const StaticDeploymentTargetSchema = Schema.Struct({
 
 export type StaticDeploymentTarget = typeof StaticDeploymentTargetSchema.Type;
 
-// The workflow's runtime identity, including its name, payload schema and
-// idempotency key, predates the unified lifecycle; keeping it identical lets
-// in-flight executions resume across upgrades.
 export const deploymentCreate = Workflow.make("StaticDeploymentCreate", {
   payload: StaticDeploymentTargetSchema,
   success: Schema.Struct({
@@ -92,14 +89,6 @@ const cancelledFailure = () =>
     message: "server: the deployment create was cancelled",
   });
 
-// Cancellation ownership for one deployment create. The workflow engine's
-// durable interrupt only lands at suspension points this body no longer
-// reaches, activity fibers no longer run the work, and the engine has no
-// gate that stops a queued run from starting, so the runner registers a
-// guard when a create is requested: `cancel` signals the running body and
-// the guard interrupts the cancelled body and awaits its complete unwind,
-// while `stop` completes only once the body has actually terminated, so
-// cleanup may withdraw and remove the worktree without racing a writer.
 export interface CreateGuard {
   readonly deploymentId: string;
   readonly cancel: Deferred.Deferred<undefined>;
@@ -151,12 +140,7 @@ export const deploymentGuardsLayer = Layer.effect(
         )
       );
     });
-    yield* Effect.addFinalizer(
-      () =>
-        // Server shutdown interrupts normal cleanup paths; release every
-        // guard waiter so an interrupt cannot block shutdown on a live body.
-        releaseAll
-    );
+    yield* Effect.addFinalizer(() => releaseAll);
     return {
       register: (deploymentId) =>
         Effect.suspend(() => {
@@ -202,9 +186,6 @@ export const deploymentGuardsLayer = Layer.effect(
               )
             );
           }
-          // The engine starts a run even when a durable interrupt was
-          // persisted before any body could claim, so the claimed guard is
-          // how cancellation reaches such a late body.
           guard.phase = "claimed";
           return Effect.succeed(guard);
         }),
@@ -216,11 +197,6 @@ export const deploymentGuardsLayer = Layer.effect(
   })
 );
 
-// A cancelled run records nothing: the engine redelivers a resultless
-// interrupted run, which resurrects the deployment through replay. The
-// guard therefore interrupts the cancelled body, awaits its full unwind —
-// every scoped subprocess the body started is killed and awaited inside
-// it — and the body completes the run durably as a typed failure.
 const cancellableBody = <A, E, R>(
   guard: CreateGuard,
   body: Effect.Effect<A, E, R>
@@ -249,10 +225,6 @@ const cancellableBody = <A, E, R>(
     });
   });
 
-// A create can finish while no run body live-ran, because a recorded
-// execution already held the answer. The registered guard is released then;
-// a cancelled caller keeps it, because the engine still starts the queued
-// detached run and cancellation must reach that body.
 const answeredWithoutRun = (exit: Exit.Exit<unknown, unknown>): boolean =>
   Exit.isSuccess(exit) ||
   (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause));
@@ -268,11 +240,6 @@ const createBody = (payload: StaticDeploymentTarget) =>
       yield* Effect.scoped(
         Effect.flatMap(engines.for(payload.deploymentId), (engine) =>
           Effect.gen(function* () {
-            // Apply converges the deployment's workspace and hosted
-            // workload from the pinned revision; live readiness is
-            // re-established on every run instead of trusting a recorded
-            // past. The workflow journal owns the operation's identity and
-            // terminal result, the engine journals own what exists.
             yield* engine
               .apply({ resources: deploymentResources(payload) })
               .pipe(Effect.mapError(engineFailure));
@@ -289,10 +256,6 @@ const createBody = (payload: StaticDeploymentTarget) =>
     );
   });
 
-// One runner per instance: `create` requests the durable create; `interrupt`
-// persists the engine's durable interrupt, then stops this process's body
-// and returns only after the requested run body has terminated, so a caller
-// may then withdraw and remove the deployment without racing a writer.
 export interface DeploymentCreateService {
   readonly create: (
     target: StaticDeploymentTarget
@@ -356,10 +319,6 @@ export const deploymentCreateLayer = Layer.effect(
   })
 ).pipe(Layer.provide(deploymentGuardsLayer));
 
-// The durable create runs on the historical workflow journal under the
-// historical identity; building this layer registers the runner's body with
-// the composed runtime once, and its journal keeps the original owner-only
-// contract.
 export const deploymentWorkflowLayer: Layer.Layer<
   WorkflowEngine,
   DeploymentStartupError | ConfigError,

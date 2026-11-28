@@ -6,9 +6,45 @@ const callTo = (node, method) =>
   node.callee.property.type === "Identifier" &&
   node.callee.property.name === method;
 
+const directivePattern =
+  /^\s*(?:oxlint-(?:disable|enable)|eslint-(?:disable|enable)|@effect-diagnostics)/u;
+const leakingTagPattern = /^[\s*]*@effect-expect-leaking\s+\S+[\s*]*$/u;
+
+const isAllowed = (comment) =>
+  comment.type === "Shebang" ||
+  directivePattern.test(comment.value) ||
+  (comment.type === "Block" &&
+    comment.value.includes("@effect-expect-leaking") &&
+    comment.value
+      .split("\n")
+      .filter((line) => line.replaceAll("*", "").trim() !== "")
+      .every((line) => leakingTagPattern.test(line)));
+
 export default {
   meta: { name: "devver" },
   rules: {
+    "no-comments": {
+      meta: {
+        type: "suggestion",
+        docs: { description: "Forbid comments other than tool directives" },
+        schema: [],
+      },
+      create(context) {
+        return {
+          Program() {
+            for (const comment of context.sourceCode.getAllComments()) {
+              if (!isAllowed(comment)) {
+                context.report({
+                  loc: comment.loc,
+                  message:
+                    "Remove this comment; only lint and Effect directives are allowed",
+                });
+              }
+            }
+          },
+        };
+      },
+    },
     "command-description": {
       meta: {
         type: "problem",

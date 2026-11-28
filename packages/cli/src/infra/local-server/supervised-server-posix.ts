@@ -40,8 +40,6 @@ export async function pinServer(parent: string, instanceId: string) {
   const pinnedInstance = join(version, instanceId);
   await privateDirectory(pinnedInstance);
   const npm = process.versions.bun === undefined;
-  // The npm CLI is split into ESM chunks beside dist/servers; argv[1] may
-  // be the extensionless npm bin symlink rather than dist/cli.mjs.
   const sourceRoot = npm ? import.meta.dirname : dirname(process.execPath);
   const serverName = npm ? "server.mjs" : "devver-server";
   for (const name of [

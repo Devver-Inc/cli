@@ -6,8 +6,6 @@ declare const DEVVER_VERSION: string;
 declare const DEVVER_CHANNEL: string;
 declare const DEVVER_COMMIT: string;
 
-// The build replaces these identifiers with string literals; running from
-// source leaves them unbound, so only a `typeof` guard is safe here.
 // oxlint-disable anti-slop/no-runtime-typeof
 const stampedVersion =
   typeof DEVVER_VERSION === "string" ? DEVVER_VERSION : undefined;

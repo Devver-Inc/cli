@@ -90,9 +90,6 @@ interface HarnessOptions {
 
 const EVENTS_TIMEOUT_MS = 60_000;
 
-// A real workflow runtime, real resource engine and the real deployment
-// providers over fake Git, host and store capabilities, recording live calls
-// so a run's execution and termination stay observable.
 const harness = (options: HarnessOptions) => {
   const instance = mkdtempSync(join(tmpdir(), "devver-create-"));
   const events: string[] = [];
@@ -478,8 +475,6 @@ test("interrupting an already failed create returns without waiting on a guard",
         const created = target();
         const exit = yield* Effect.exit(runner.create(created));
         expect(Exit.isFailure(exit) ? exit.cause : undefined).toBeDefined();
-        // The terminal run has no live body: interrupting must not wait on
-        // a guard that no run will ever complete.
         const started = yield* Effect.sync(() => Date.now());
         yield* runner.interrupt(created);
         const elapsed = yield* Effect.sync(() => Date.now() - started);

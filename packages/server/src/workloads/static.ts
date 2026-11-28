@@ -7,13 +7,9 @@ import { locateFerron } from "../packaged-tools";
 import type { DaemonSpec, WorkloadTarget } from "./types";
 
 const PRIVATE_FILE = 0o600;
-// Ferron expands `{env:NAME}` in config strings; braces can expose server secrets.
 const UNSAFE_IN_KDL = /["\\{\r\n]/u;
-// Consume queries and fragments so SPA rewrites do not append them to `/`.
 const SPA_ROUTE = String.raw`^/([^?#]*/)*[^./?#]*(?:[?#].*)?$`;
 
-// A preparation failure carries one of the plain sentences this module
-// constructs; the surrounding worktree contents never reach it.
 export class StaticPrepareFailure extends Data.TaggedError(
   "StaticPrepareFailure"
 )<{

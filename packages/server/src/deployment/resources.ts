@@ -55,11 +55,6 @@ type HttpService = Effect.Success<typeof HttpClient.HttpClient>;
 export const WorkspaceId = "workspace";
 export const HostedWorkloadId = "hosted-workload";
 
-// One resource engine per deployment: engines own one owner-only journal per
-// deployment id, and the RcMap shares an opened engine among the workflow
-// body, restart reconciliation and cleanup. A scope close releases only the
-// engine's owner token; worktrees, journals and store rows are durable state
-// that only an explicit teardown removes.
 export interface EnginesService {
   readonly for: (
     deploymentId: string
@@ -141,8 +136,6 @@ const withClient = <A, E, R>(
 ): Effect.Effect<A, E, Exclude<R, HttpClient.HttpClient>> =>
   Effect.provideService(effect, HttpClient.HttpClient, client);
 
-// The journal's persisted inputs parsed at this trust boundary; invalid
-// records fail closed instead of guessing a shape.
 const decodeInputs = <S extends ConstraintDecoder<unknown>>(
   schema: S,
   inputs: Json
@@ -154,9 +147,6 @@ const decodeInputs = <S extends ConstraintDecoder<unknown>>(
 const gitOfDeploy = (error: GitFailure) =>
   providerFailed(gitFailureFor("git")(error));
 
-// The Schema encoder can leave explicit undefined optionals behind, which
-// the engine journal's JsonObject cannot store; parsing the encoded JSON
-// text through the JsonObject schema is the validated value it persists.
 const encodedSpecification = Schema.decodeSync(
   Schema.fromJsonString(Schema.JsonObject)
 );
@@ -191,9 +181,6 @@ const deploymentStillPreparing = (store: StoreService, deploymentId: string) =>
     return record?.status === "preparing";
   });
 
-// The desired state of one deployment: a workspace checked out at the
-// pinned revision, and the hosted workload that consumes its path. The
-// hosted workload's input reference is what keeps removal order safe.
 const workspaceProvider = (deps: ProviderDeps) => ({
   id: WorkspaceId,
   reconcile: ({ inputs, previousOutput }: ProviderCall) => {
@@ -213,20 +200,12 @@ const workspaceProvider = (deps: ProviderDeps) => ({
         deps.store,
         input.deploymentId
       );
-      // Two-tier provenance. A workspace the engine already recorded, or
-      // one whose deployment completed before the engine existed, may carry
-      // legitimate tracked changes from install and build outputs, so it is
-      // reused with them intact and never wiped. Only an unproven workspace
-      // must still be a pristine checkout to be trusted as reusable.
       if (
         intact &&
         (status.trackedClean || previousOutput !== undefined || !preparing)
       ) {
         return { path: worktree };
       }
-      // An existing tree without intact provenance fails closed: recorded
-      // workspaces and completed deployments are never destructively
-      // repaired here.
       if (status.present && (previousOutput !== undefined || !preparing)) {
         return yield* providerFailed(
           new DeployFailure({
@@ -235,11 +214,6 @@ const workspaceProvider = (deps: ProviderDeps) => ({
           })
         );
       }
-      // An absent path is a fresh acquisition. An unusable one can only be
-      // this deployment's own interrupted acquisition — the path is
-      // exclusive to the deployment, the engine never recorded it, and the
-      // store still marks the deployment preparing — so it is repaired by
-      // re-preparing, never by wiping a recorded workspace.
       yield* deps.git
         .prepareWorktree({
           repositoryId: input.repositoryId,
@@ -433,9 +407,6 @@ const hostedWorkloadProvider = (deps: ProviderDeps) => ({
       );
       return {
         url: deps.host.url(input.deploymentId),
-        // Schema encoding can leave explicit undefined optionals, which the
-        // engine journal's JsonObject cannot store; the JSON round-trip
-        // produces the exact JSON value it persists.
         // oxlint-disable-next-line unicorn/prefer-structured-clone -- structuredClone preserves undefined-valued keys; the journal needs them dropped.
         specification: encodeSpecificationJson(specification),
       };
@@ -545,9 +516,6 @@ export const enginesLayer: Layer.Layer<
   })
 );
 
-// Providers author their failures as deployment-staged details, sanitized at
-// construction; the engine stores the JSON opaquely and this seam maps it
-// back without coupling the generic engine to deployment stages.
 export const deploymentResources = (
   target: StaticDeploymentTarget
 ): readonly ResourceDeclaration[] => [
@@ -580,11 +548,6 @@ const unknownAlone = (refusal: EngineTeardownRefusal, id: string) =>
   refusal.ids.length === 1 &&
   refusal.ids[0] === id;
 
-// Ordered removal of one deployment's resources. An unknown id is exactly
-// that resource's legacy or never-recorded state, so only that resource
-// falls back to its idempotent physical cleanup; every other refusal,
-// corrupted journal or busy owner surfaces instead of bypassing the
-// engine. The workload is removed before the workspace it consumed.
 export const destroyDeployment =
   (deps: {
     readonly engines: EnginesService;
@@ -616,8 +579,6 @@ export const destroyDeployment =
         Effect.catchTag("EngineTeardownRefusal", (refusal) =>
           unknownAlone(refusal, WorkspaceId)
             ? Effect.gen(function* () {
-                // The legacy physical cleanup mirrors the pre-engine
-                // behavior: best-effort removal that keeps converging.
                 yield* Effect.ignore(
                   deps.git.removeWorktree(input.repositoryId, input.worktree)
                 );

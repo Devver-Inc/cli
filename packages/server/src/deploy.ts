@@ -53,9 +53,6 @@ import {
 import type { InstanceDirectoryService } from "./instance-directory";
 import { packagedToolsDirectory } from "./packaged-tools";
 
-// One deployment operation can surface its own typed failure and the typed
-// storage or engine errors its record funnel passes through; the HTTP
-// handlers render the fallback stage for the storage ones, as before.
 export type DeploymentOperationFailure =
   | DeployFailure
   | EngineError
@@ -91,10 +88,6 @@ const compositionFailure = (
       })
     : error;
 
-// The instance services each own their acquisition through a layer; the
-// host depends on the stored app port, and the engines depend on the Git,
-// host and store capabilities, all expressed as typed requirements the
-// server edge composes once.
 const storeLayer = Layer.effect(
   DeploymentStore,
   Effect.flatMap(InstanceDirectory, (instance) =>
@@ -227,9 +220,6 @@ const storageFailure = () =>
 const unreadableStartup = (message: string) =>
   new DeploymentStartupError({ message });
 
-// One deployment service per instance. The layer's constructor captures the
-// instance capabilities through its typed requirements, runs the restart
-// reconciliation, and exposes the operations the HTTP handlers consume.
 export const deploymentsLayer: Layer.Layer<
   DeploymentsService,
   DeploymentStartupError,
@@ -273,9 +263,6 @@ export const deploymentsLayer: Layer.Layer<
         join(instance.repositories, `${input.repositoryId}.git`),
     });
 
-    // The engine converges the deployment's recorded desired state:
-    // one journal apply re-establishes liveness rather than trusting a
-    // completed workflow's memoized success.
     const activateLive = (deployment: Deployment) =>
       Effect.scoped(
         Effect.flatMap(
@@ -332,10 +319,6 @@ export const deploymentsLayer: Layer.Layer<
           Exit.isSuccess(exit) || !recorded
             ? Effect.void
             : Effect.gen(function* () {
-                // The cancelled create's run continues detached;
-                // interrupting persists the durable stop and returns only
-                // once the run's body has terminated, so this cleanup
-                // never races a still-executing writer.
                 yield* durable.interrupt(target);
                 yield* store
                   .beginRemoval(deploymentId)
@@ -579,6 +562,8 @@ export const deploymentsLayer: Layer.Layer<
           }
           continue;
         }
+        yield* unpublish(deploymentId);
+        yield* restoreLive(deployment);
       }
       return undefined;
     });

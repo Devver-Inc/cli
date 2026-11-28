@@ -12,8 +12,6 @@ import { runProcess } from "./exec";
 import { requirePrivateDirectory } from "./private-state";
 
 const COMMIT = /^[0-9a-f]{40}$/u;
-// Mirrors the decode cap in workloads/config.ts, in bytes rather than
-// characters, so the trust boundary rejects before reading oversized blobs.
 const MAX_CONFIG_BYTES = 65_536;
 const GIT_TIMEOUT_MS = 60_000;
 const GIT_MAX_BUFFER = 1024 * 1024;
@@ -28,8 +26,6 @@ const failed = (operation: string) =>
 const generic = () =>
   new GitFailure({ message: "Git could not prepare the deployment" });
 
-// One git subprocess over the platform child process service. Any failure is
-// the sanitized operation failure; subprocess stderr never reaches it.
 const git = (cwd: string, operation: string, args: readonly string[]) =>
   runProcess("git", args, {
     cwd,
@@ -239,8 +235,6 @@ const removeWorktree = (bare: string, worktree: string) =>
     "--force",
     worktree,
   ]).pipe(
-    // Git refuses half-registered leftovers; the recursive remove below is
-    // both its fallback and a no-op after a successful removal.
     Effect.ignore,
     Effect.andThen(
       Effect.tryPromise({
@@ -263,8 +257,6 @@ const addWorktree = (options: {
       await requirePrivateDirectory(options.worktrees);
     });
     const worktree = join(options.worktrees, options.deploymentId);
-    // A killed create can leave a half-registered worktree behind; the exact
-    // path is unique to this deployment, so remove any leftover and re-add.
     const present = yield* fsStep(
       async () =>
         await lstat(worktree).then(
@@ -296,12 +288,6 @@ export interface CommittedSubjects {
   readonly commit: string;
 }
 
-// What the server can observe about one deployment's worktree on disk. The
-// provider layer owns the repair decision: git only reports the facts.
-//   - absent: the deployment-unique path does not exist yet
-//   - registered + checkedOutAtCommit + trackedClean: a complete checkout
-//     of exactly the pinned revision, safe to reuse with untracked build
-//     output intact
 export type WorktreeStatus =
   | { readonly present: false }
   | {
@@ -311,9 +297,6 @@ export type WorktreeStatus =
       readonly trackedClean: boolean;
     };
 
-// The child process service stays part of this capability's public surface:
-// callers compose Git over their own process spawner, one provision at the
-// server edge.
 export interface GitService {
   readonly verifiedSource: (
     source: string,
@@ -387,7 +370,6 @@ const removeDeploymentRefOf = (bare: string, deploymentId: string) => {
       Effect.catch(() =>
         git(bare, "rev-parse", ["rev-parse", "--verify", "--quiet", ref]).pipe(
           Effect.map(() => "present" as const),
-          // A ref that never existed is already the desired teardown state.
           Effect.orElseSucceed(() => "absent" as const)
         )
       )
@@ -408,9 +390,6 @@ const sizeOf = (bare: string, object: string) =>
     Effect.orElseSucceed(() => undefined)
   );
 
-// Reads one committed file, decoded at this trust boundary: only a regular
-// blob from the pinned revision is a usable configuration, and the size
-// stays bounded before any content is read.
 const committedFileOf = (
   repositories: string,
   repositoryId: string,
@@ -449,10 +428,6 @@ export const openGit = (options: {
   readonly worktrees: string;
 }): Effect.Effect<GitService, never, Scope.Scope> =>
   Effect.gen(function* () {
-    // One lease per repository: concurrent operations on the same bare
-    // repository share the live handle and serialize mutations through its
-    // permit. Releasing a lease never deletes the repository or worktrees;
-    // those are durable instance state.
     const leases = yield* RcMap.make<string, Semaphore.Semaphore, never, never>(
       {
         lookup: () => Semaphore.make(1),
@@ -540,8 +515,6 @@ export const openGit = (options: {
               if (!present) {
                 return { present: false } as const;
               }
-              // Git reports canonically resolved paths, while the instance
-              // directory itself may live behind a symlinked tmp root.
               const absolute = yield* fsStep(
                 async () =>
                   await realpath(worktree).then(
@@ -581,9 +554,6 @@ export const openGit = (options: {
                   trackedClean: false,
                 } as const;
               }
-              // Untracked build output such as node_modules stays invisible:
-              // only divergence among tracked files marks the checkout as
-              // not a complete acquisition of this revision.
               const changes = yield* git(worktree, "status", [
                 "status",
                 "--porcelain",

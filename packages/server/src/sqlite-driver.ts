@@ -1,7 +1,6 @@
 import { Effect, Layer } from "effect";
 import type { SqlClient } from "effect/sql";
 
-// A build defines the runtime so its offline server bundles only that driver.
 declare const DEVVER_NODE_SQLITE: boolean;
 const useNodeSqlite =
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Build-only constant is absent when the server runs from source.

@@ -36,10 +36,6 @@ const configure = (root: string) => {
   run(root, "config", "user.email", "devver@localhost");
 };
 
-// Prepares one deployment through the production git path and reads the
-// committed configuration back from the server's own bare repository.
-// Returns the configuration the production paths read back, or the failure
-// the trust boundary raised for it.
 const committedConfig = async (
   setup: (root: string) => void
 ): Promise<string | null> => {

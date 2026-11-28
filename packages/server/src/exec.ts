@@ -6,15 +6,9 @@ import type { PlatformError } from "effect/PlatformError";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-// The promisified execFile remains for the promise-based host internals and
-// the paused Windows ACL tooling; every new subprocess composes runProcess
-// over the platform child process service instead.
 // oxlint-disable-next-line typescript/strict-void-return -- Node's execFile overload preserves rejected subprocess failures through promisify.
 export const execute = promisify(execFile);
 
-// Runs an interruptible promise task to its full settlement: an interrupted
-// fiber signals the task, then waits for it to settle before unwinding, so
-// scoped permits and finalizers never release around a still-running task.
 export const runAbortable = <A, E>(
   task: (signal: AbortSignal) => PromiseLike<A>,
   error: (cause: unknown) => E
@@ -42,12 +36,10 @@ export const runAbortable = <A, E>(
 
 export interface ProcessOptions {
   readonly cwd?: string | undefined;
-  // Replaces the inherited environment unless extendEnv is true.
   readonly env?: Record<string, string | undefined> | undefined;
   readonly extendEnv?: boolean | undefined;
   readonly timeoutMs: number;
   readonly maxBufferBytes: number;
-  // Escalates to SIGKILL when the process group ignores SIGTERM this long.
   readonly forceKillAfterMs?: number | undefined;
 }
 
@@ -69,10 +61,6 @@ const outputFailure = () =>
     message: "the process produced more output than allowed",
   });
 
-// Runs one subprocess as a scoped platform child process. Interruption and
-// the timeout unwind through the handle's scope, which signals the whole
-// process group and awaits its exit, so the fiber never releases around a
-// still-running or orphaned descendant.
 export const runProcess = (
   file: string,
   args: readonly string[],

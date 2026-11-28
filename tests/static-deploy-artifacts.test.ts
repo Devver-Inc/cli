@@ -512,8 +512,6 @@ async function degradedRestart(
   site: string,
   commit: string
 ) {
-  // A workflow preparing record resumes instead; a record written before the
-  // durable workflow existed must never be adopted or republished.
   changeStoredStatus(instance, first.id, "preparing", "inline");
   const child = Bun.spawn(
     [...ws.serverCommand, ws.name, String(service.port)],
