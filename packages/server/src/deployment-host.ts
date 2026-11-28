@@ -58,7 +58,6 @@ async function invokeTool(
 }
 
 async function stateDirectories(instanceDirectory: string) {
-  // Unix socket paths have a ~104-byte limit.
   const key = createHash("sha256")
     .update(await realpath(instanceDirectory))
     .digest("hex")
@@ -155,7 +154,6 @@ export async function openDeploymentHost(options: {
         ? options.proxyPort
         : await allocatePort();
     await writeManifest(candidate);
-    // Auto-start loses the state directory; a forced start can race shutdown.
     const started = await run(["supervisor", "start", "--force"])
       .then(() => true)
       .catch(() => false);
@@ -169,7 +167,6 @@ export async function openDeploymentHost(options: {
     throw new Error("The packaged proxy did not answer on a loopback port");
   }
   manifestProxyPort = proxyPort;
-  // Pitchfork does not discover generated manifests without registration.
   try {
     await run(["config", "add", manifest, "--dir", instanceDirectory]);
   } catch {
@@ -182,7 +179,6 @@ export async function openDeploymentHost(options: {
     proxyPort,
     url: (deploymentId: string) =>
       `http://${safeDeploymentId(deploymentId)}.${label}.localhost:${proxyPort}/`,
-    // Reserve ports until withdrawal; probes can reuse ports before daemons bind.
     reserve: async (deploymentId: string): Promise<DaemonSlot> => {
       const id = safeDeploymentId(deploymentId);
       const taken = new Set([
@@ -262,9 +258,6 @@ export interface OpenedDeploymentHost {
   readonly url: (deploymentId: string) => string;
 }
 
-// The effect-valued deployment host capability. The packaged supervisor
-// implementation below stays promise-based; this adapter is the typed
-// boundary the deployment lifecycle composes against.
 export interface HostService {
   readonly reserve: (
     deploymentId: string

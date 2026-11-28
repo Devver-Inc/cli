@@ -207,8 +207,6 @@ export const openResourceEngine = (
           ),
           Effect.flatMap((output) =>
             Schema.decodeUnknownEffect(Schema.JsonObject)(output).pipe(
-              // The provider detail belongs to the errors above; this branch
-              // converts only the output-decode failures.
               Effect.mapError(() =>
                 operationFailure(declaration.id, "reconcile")
               )

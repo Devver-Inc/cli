@@ -146,14 +146,11 @@ const targetOf = (
   originPath: probe.checkout,
 });
 
-// Shares the one counting implementation across wrapped methods, so each
-// Git call is observable without recreating a counting closure.
 const recorded = (probe: Kit, name: string) => {
   probe.gitCalls[name] = (probe.gitCalls[name] ?? 0) + 1;
   probe.events.push(`git:${name}`);
 };
 
-// Real Git over the server's own repositories, wrapped to count calls.
 const countingGit = (probe: Kit): Layer.Layer<GitService> =>
   Layer.effect(
     Git,
@@ -566,8 +563,6 @@ test("closing the engine scope releases the owner token but never durable state"
     );
     const worktree = join(kitInstance.instance, "worktrees", deploymentId);
     expect(existsSync(worktree)).toBe(true);
-    // The borrower scope has closed above; the durable worktree and journal
-    // stay, and a fresh borrow re-opens the same journal new without loss.
     await useEngines(kitInstance, (engines) =>
       Effect.orDie(
         Effect.scoped(
@@ -644,8 +639,6 @@ test("two deployments' engine operations run concurrently", async () => {
     const secondMarks = publishMarks(second);
     expect(firstMarks).toHaveLength(1);
     expect(secondMarks).toHaveLength(1);
-    // One journal per deployment serializes nothing across apps: the two
-    // slow publishes overlap instead of queueing behind each other.
     expect(
       Math.abs((firstMarks[0] ?? 0) - (secondMarks[0] ?? 0))
     ).toBeLessThanOrEqual(400);
@@ -698,8 +691,6 @@ test("an engine-recorded worktree with tracked changes is reused intact", async 
       );
     await useEngines(kitInstance, (engines) => Effect.orDie(apply(engines)));
     expect(existsSync(join(worktree, ".devver.yaml"))).toBe(true);
-    // A build output can touch tracked files; the recorded workspace must
-    // be reused with the change intact rather than degraded or wiped.
     writeFileSync(join(worktree, ".devver.yaml"), "static: {}\n# touched\n");
     await useEngines(kitInstance, (engines) => Effect.orDie(apply(engines)));
     expect(kitInstance.gitCalls.prepareWorktree).toBe(1);

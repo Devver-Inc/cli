@@ -34,9 +34,6 @@ export const instanceHandlers = (instance: Instance) =>
     )
   );
 
-// The handlers consume the deployment service through their effect's
-// requirements, so the server edge composes its layers once instead of
-// passing a constructed value.
 export const deploymentHandlers = HttpApiBuilder.group(
   api,
   "deployments",
