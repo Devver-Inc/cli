@@ -20,6 +20,7 @@ const identity = {
     Schema.String.check(Schema.isUUID(4))
   ),
   worktree: Schema.String.check(Schema.isNonEmpty()),
+  serviceSelector: Schema.optional(Schema.String.check(Schema.isNonEmpty())),
 };
 
 export const NewDeploymentSchema = Schema.Struct({

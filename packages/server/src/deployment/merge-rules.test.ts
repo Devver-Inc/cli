@@ -13,6 +13,25 @@ const source = (overrides: Partial<typeof ready> = {}) => ({
   ...overrides,
 });
 
+test("services in the same repository cannot merge each other's deployment histories", () => {
+  expect(
+    mergeDecision(
+      { id: "frontend", source: { ...ready, serviceSelector: "frontend" } },
+      {
+        id: "backend",
+        source: {
+          ...ready,
+          commit: "2".repeat(40),
+          serviceSelector: "backend",
+        },
+      }
+    )
+  ).toEqual({
+    admitted: false,
+    message: "Both deployments must belong to the same service",
+  });
+});
+
 test("two ready deployments of one repository on different revisions admit a merge", () => {
   expect(
     mergeDecision(
