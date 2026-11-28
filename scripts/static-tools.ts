@@ -21,6 +21,9 @@ const FERRON_LICENSE_HASH =
 const AUBE_VERSION = "v2.8.5";
 const AUBE_LICENSE_HASH =
   "d12ab62ad9f4de7596b77e508910e6bcbb320f9550d665b581ce5b2e4a203e5a";
+const FNOX_VERSION = "v1.50.0";
+const FNOX_LICENSE_HASH =
+  "a978dbd843845fb958044bc384c1826bd9cb5e64ea540c392fa410a288de9df4";
 const EXECUTABLE_MODE = 0o755;
 const DOCUMENT_MODE = 0o644;
 const artifacts = {
@@ -34,6 +37,9 @@ const artifacts = {
     aube: "aarch64-apple-darwin.tar.gz",
     aubeHash:
       "74c22535927c8ecd1ca9937371e9cce40a6b4ae7915ea5e45cfff17eb5dad5ff",
+    fnox: "aarch64-apple-darwin.tar.gz",
+    fnoxHash:
+      "cf8301a5355c3249284b4102c871b0c4b5e5924cd7b61397f7539f4328041eff",
   },
   linux: {
     pitchfork: "x86_64-unknown-linux-gnu.tar.gz",
@@ -45,6 +51,9 @@ const artifacts = {
     aube: "x86_64-unknown-linux-gnu.tar.gz",
     aubeHash:
       "bda6a85ac51b11930f92150d51a2d749ea85d0894195056c9e5a52747b56695a",
+    fnox: "x86_64-unknown-linux-musl.tar.gz",
+    fnoxHash:
+      "3ad4c13244cd9fb6ae45931cc22f876a3ee8608a0fcc7e429c2f890ff6d7da18",
   },
   win32: {
     pitchfork: "x86_64-pc-windows-msvc.zip",
@@ -56,6 +65,9 @@ const artifacts = {
     aube: "x86_64-pc-windows-msvc.zip",
     aubeHash:
       "97cfb2ee932529091f39f6f47933802569e5b38a689f867ee45ae0ee6f2be4cc",
+    fnox: "x86_64-pc-windows-msvc.zip",
+    fnoxHash:
+      "14ddd4b9d97274e5ec725ff98fbf3145291c94d21ef40c6ffa224900ad6d15e6",
   },
 } as const;
 
@@ -183,9 +195,11 @@ export async function packageStaticTools(destination: string) {
       archive,
       ferronArchive,
       aubeArchive,
+      fnoxArchive,
       pitchforkLicense,
       ferronLicense,
       aubeLicense,
+      fnoxLicense,
     ] = await Promise.all([
       cachedVerified(
         `pitchfork-${PITCHFORK_VERSION}-${target.pitchforkHash}`,
@@ -203,6 +217,11 @@ export async function packageStaticTools(destination: string) {
         target.aubeHash
       ),
       cachedVerified(
+        `fnox-${FNOX_VERSION}-${target.fnoxHash}`,
+        `https://github.com/jdx/fnox/releases/download/${FNOX_VERSION}/fnox-${target.fnox}`,
+        target.fnoxHash
+      ),
+      cachedVerified(
         `pitchfork-license-${PITCHFORK_VERSION}-${PITCHFORK_LICENSE_HASH}`,
         `https://raw.githubusercontent.com/jdx/pitchfork/${PITCHFORK_VERSION}/LICENSE`,
         PITCHFORK_LICENSE_HASH
@@ -216,6 +235,11 @@ export async function packageStaticTools(destination: string) {
         `aube-license-${AUBE_VERSION}-${AUBE_LICENSE_HASH}`,
         `https://raw.githubusercontent.com/aubepkg/aube/${AUBE_VERSION}/LICENSE`,
         AUBE_LICENSE_HASH
+      ),
+      cachedVerified(
+        `fnox-license-${FNOX_VERSION}-${FNOX_LICENSE_HASH}`,
+        `https://raw.githubusercontent.com/jdx/fnox/${FNOX_VERSION}/LICENSE`,
+        FNOX_LICENSE_HASH
       ),
     ]);
     const archivePath = join(
@@ -244,6 +268,19 @@ export async function packageStaticTools(destination: string) {
     ) {
       throw new Error("Could not extract pinned Aube archive");
     }
+    const fnoxPath = join(
+      temporary,
+      platform === "win32" ? "fnox.zip" : "fnox.tar.gz"
+    );
+    await writeFile(fnoxPath, fnoxArchive);
+    if (
+      Bun.spawnSync(
+        ["tar", "-xf", fnoxPath, "-C", temporary, `fnox${suffix}`],
+        { stdout: "pipe", stderr: "pipe" }
+      ).exitCode !== 0
+    ) {
+      throw new Error("Could not extract pinned fnox archive");
+    }
     const ferronPath = join(temporary, "ferron.zip");
     await writeFile(ferronPath, ferronArchive);
     await installFile(
@@ -254,6 +291,11 @@ export async function packageStaticTools(destination: string) {
     await installFile(
       join(destination, `aube${suffix}`),
       await readFile(join(temporary, `aube${suffix}`)),
+      EXECUTABLE_MODE
+    );
+    await installFile(
+      join(destination, `fnox${suffix}`),
+      await readFile(join(temporary, `fnox${suffix}`)),
       EXECUTABLE_MODE
     );
     await installFile(
@@ -274,6 +316,11 @@ export async function packageStaticTools(destination: string) {
     await installFile(
       join(destination, "AUBE-LICENSE"),
       aubeLicense,
+      DOCUMENT_MODE
+    );
+    await installFile(
+      join(destination, "FNOX-LICENSE"),
+      fnoxLicense,
       DOCUMENT_MODE
     );
   } finally {

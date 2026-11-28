@@ -39,9 +39,11 @@ const members = [
   `servers/${pkg.version}/pitchfork`,
   `servers/${pkg.version}/ferron`,
   `servers/${pkg.version}/aube`,
+  `servers/${pkg.version}/fnox`,
   `servers/${pkg.version}/PITCHFORK-LICENSE`,
   `servers/${pkg.version}/FERRON-LICENSE`,
   `servers/${pkg.version}/AUBE-LICENSE`,
+  `servers/${pkg.version}/FNOX-LICENSE`,
 ];
 
 function tar(args: string[]): string {
@@ -121,7 +123,7 @@ function stage(target: (typeof targets)[number], destination: string) {
       "Never publish this test fixture.\n"
     );
   } else {
-    for (const member of members.slice(0, 2)) {
+    for (const member of members.filter((item) => !item.endsWith("-LICENSE"))) {
       const header = executableHeader(join(destination, member));
       const isMachO = header.equals(Buffer.from([0xcf, 0xfa, 0xed, 0xfe]));
       const isElf = header.equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
@@ -132,6 +134,7 @@ function stage(target: (typeof targets)[number], destination: string) {
   }
   chmodSync(join(destination, "devver"), 0o755);
   chmodSync(join(destination, "servers", pkg.version, "devver-server"), 0o755);
+  chmodSync(join(destination, "servers", pkg.version, "fnox"), 0o755);
   writeFileSync(join(destination, "version"), `${pkg.version}\n`);
 }
 
