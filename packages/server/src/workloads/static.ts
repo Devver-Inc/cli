@@ -51,8 +51,16 @@ async function verifyStaticTree(root: string) {
   }
 }
 
-async function staticSourceDirectory(worktree: string, configured?: string) {
-  const root = await realpath(worktree);
+async function staticSourceDirectory(
+  worktree: string,
+  configured?: string,
+  serviceRoot = "."
+) {
+  const checkout = await realpath(worktree);
+  const root = await realpath(resolve(checkout, serviceRoot));
+  if (isAbsolute(serviceRoot) || !inside(checkout, root)) {
+    throw failed("Service root must remain inside the worktree");
+  }
   let directory = ".";
   if (configured !== undefined) {
     directory = configured;
@@ -108,7 +116,11 @@ export const prepareStaticSite = (
   Effect.gen(function* () {
     const directory = yield* Effect.tryPromise({
       try: async () =>
-        await staticSourceDirectory(target.worktree, specification.directory),
+        await staticSourceDirectory(
+          target.worktree,
+          specification.directory,
+          target.root
+        ),
       catch: (cause) =>
         cause instanceof StaticPrepareFailure
           ? cause

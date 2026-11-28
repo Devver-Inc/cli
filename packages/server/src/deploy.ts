@@ -19,6 +19,8 @@ import {
 import type { HostService } from "./deployment-host";
 import { DeploymentStore, openDeploymentStore } from "./deployment-store";
 import type { StoreService } from "./deployment-store";
+import { CompositionFailure } from "./deployment/composition";
+import type { Composition } from "./deployment/composition";
 import { DeploymentCreate } from "./deployment/create";
 import type {
   DeploymentCreateService,
@@ -40,6 +42,8 @@ import {
   enginesLayer as resourceEnginesLayer,
 } from "./deployment/resources";
 import type { EnginesService } from "./deployment/resources";
+import { specificationOf, withDefaultIntent } from "./deployment/specification";
+import type { DeploymentSpecification } from "./deployment/specification";
 import { Git, gitFailureFor, openGit } from "./git-source";
 import type { GitService } from "./git-source";
 import {
@@ -60,7 +64,8 @@ export type DeploymentOperationFailure =
 
 const publicResponse = (
   input: NewDeployment,
-  url: string
+  url: string,
+  composition?: Composition
 ): typeof DeploymentResponse.Type => ({
   deploymentId: input.deploymentId,
   repositoryId: input.repositoryId,
@@ -68,12 +73,23 @@ const publicResponse = (
   parentDeploymentId: input.parentDeploymentId,
   secondParentDeploymentId: input.secondParentDeploymentId,
   url,
+  composition,
 });
 
 const startupError = () =>
   new DeploymentStartupError({
     message: "Deployment state could not be opened",
   });
+
+const compositionFailure = (
+  error: CompositionFailure | SchemaError | SqlError
+) =>
+  error instanceof CompositionFailure
+    ? new DeployFailure({
+        stage: "config",
+        message: `config: ${error.message}`,
+      })
+    : error;
 
 // The instance services each own their acquisition through a layer; the
 // host depends on the stored app port, and the engines depend on the Git,
@@ -161,6 +177,7 @@ export interface DeploymentsService {
   readonly deploy: (input: {
     readonly source: string;
     readonly commit: string;
+    readonly service?: string | undefined;
   }) => Effect.Effect<
     typeof DeploymentResponse.Type,
     DeploymentOperationFailure,
@@ -183,6 +200,18 @@ export interface DeploymentsService {
     deploymentId: string,
     displayName: string
   ) => Effect.Effect<boolean, DeploymentStartupError>;
+  readonly remove: (
+    deploymentId: string
+  ) => Effect.Effect<
+    boolean,
+    DeploymentOperationFailure,
+    WorkflowEngine | ChildProcessSpawner
+  >;
+  readonly removeService: (
+    serviceId: string
+  ) => Effect.Effect<void, DeploymentOperationFailure>;
+  readonly apps: StoreService["listApps"];
+  readonly services: StoreService["listServices"];
 }
 
 export const Deployments = Context.Service<DeploymentsService>(
@@ -276,17 +305,28 @@ export const deploymentsLayer: Layer.Layer<
             ? store.markReady(deployment.deploymentId)
             : store.markDegraded(deployment.deploymentId, failureStage(exit))
         );
+        yield* engines.restored(deployment.deploymentId, Exit.isSuccess(exit));
       });
 
-    const createDeployment = (input: NewDeployment) => {
+    const createDeployment = (
+      input: NewDeployment,
+      specification?: DeploymentSpecification
+    ) => {
       const target = targetOf(input);
       const { deploymentId, repositoryId, worktree } = input;
       let recorded = false;
       return Effect.gen(function* () {
         yield* store.record(input);
         recorded = true;
+        if (specification !== undefined) {
+          yield* store.recordSpecification(deploymentId, specification);
+        }
         const finished = yield* durable.create(target);
-        return publicResponse(input, finished.url);
+        return publicResponse(
+          input,
+          finished.url,
+          yield* store.readComposition(deploymentId)
+        );
       }).pipe(
         Effect.onExit((exit) =>
           Exit.isSuccess(exit) || !recorded
@@ -297,11 +337,17 @@ export const deploymentsLayer: Layer.Layer<
                 // once the run's body has terminated, so this cleanup
                 // never races a still-executing writer.
                 yield* durable.interrupt(target);
+                yield* store
+                  .beginRemoval(deploymentId)
+                  .pipe(Effect.mapError(compositionFailure));
                 yield* destroy({
                   deploymentId,
                   repositoryId,
                   worktree,
                 });
+                yield* store
+                  .finishRemoval(deploymentId)
+                  .pipe(Effect.mapError(compositionFailure));
               }).pipe(
                 Effect.onExit(() =>
                   store
@@ -316,12 +362,27 @@ export const deploymentsLayer: Layer.Layer<
     const deploy = (input: {
       readonly source: string;
       readonly commit: string;
+      readonly service?: string | undefined;
     }) =>
       Effect.gen(function* () {
         const deploymentId = randomUUID();
         const source = yield* git
           .verifiedSource(input.source, input.commit)
           .pipe(Effect.mapError(gitFailureFor("source")));
+        const committed = yield* git
+          .committedFile(
+            source.repositoryId,
+            input.commit,
+            ".devver.yaml",
+            source.path
+          )
+          .pipe(Effect.mapError(gitFailureFor("config")));
+        const parsed = specificationOf(committed, input.service);
+        if (parsed instanceof DeployFailure) {
+          return yield* parsed;
+        }
+        const specification = withDefaultIntent(parsed);
+        const selector = specification.intent?.selector ?? "default";
         const worktree = join(instance.worktrees, deploymentId);
         const { deployments, unreadable } = yield* Effect.orDie(store.list);
         if (unreadable > 0) {
@@ -334,6 +395,7 @@ export const deploymentsLayer: Layer.Layer<
             deployments.filter(
               (entry) =>
                 entry.repositoryId === source.repositoryId &&
+                (entry.serviceSelector ?? "default") === selector &&
                 entry.status === "ready"
             )
           )
@@ -347,25 +409,28 @@ export const deploymentsLayer: Layer.Layer<
           worktree,
           source: source.path,
           lifecycle: "workflow",
+          serviceSelector: selector,
         };
-        return yield* createDeployment(record);
+        return yield* createDeployment(record, specification);
       });
 
     const merge = (firstDeploymentId: string, secondDeploymentId: string) =>
       Effect.gen(function* () {
         const sameDeployment = firstDeploymentId === secondDeploymentId;
+        const first = sameDeployment
+          ? undefined
+          : yield* store.read(firstDeploymentId);
+        const second = sameDeployment
+          ? undefined
+          : yield* store.read(secondDeploymentId);
         const decision = mergeDecision(
           {
             id: firstDeploymentId,
-            source: sameDeployment
-              ? undefined
-              : yield* Effect.orDie(store.read(firstDeploymentId)),
+            source: first,
           },
           {
             id: secondDeploymentId,
-            source: sameDeployment
-              ? undefined
-              : yield* Effect.orDie(store.read(secondDeploymentId)),
+            source: second,
           }
         );
         if (!decision.admitted) {
@@ -378,6 +443,16 @@ export const deploymentsLayer: Layer.Layer<
             second: decision.secondCommit,
           })
           .pipe(Effect.mapError(gitFailureFor("git")));
+        const parsed = specificationOf(
+          yield* git
+            .committedFile(decision.repositoryId, commit, ".devver.yaml")
+            .pipe(Effect.mapError(gitFailureFor("config"))),
+          first?.serviceSelector
+        );
+        if (parsed instanceof DeployFailure) {
+          return yield* parsed;
+        }
+        const specification = withDefaultIntent(parsed);
         const deploymentId = randomUUID();
         const record: NewDeployment = {
           deploymentId,
@@ -388,8 +463,9 @@ export const deploymentsLayer: Layer.Layer<
           worktree: join(instance.worktrees, deploymentId),
           source: null,
           lifecycle: "workflow",
+          serviceSelector: specification.intent?.selector ?? "default",
         };
-        return yield* createDeployment(record);
+        return yield* createDeployment(record, specification);
       });
 
     const statuses = Effect.gen(function* () {
@@ -398,18 +474,94 @@ export const deploymentsLayer: Layer.Layer<
         return yield* storageFailure();
       }
       const subjects = yield* git.subjectsOf(deployments);
-      return statusRows(deployments, subjects, host.url);
+      return yield* Effect.forEach(
+        statusRows(deployments, subjects, host.url),
+        (row) =>
+          Effect.gen(function* () {
+            const composition = yield* store.readComposition(row.deploymentId);
+            return composition === undefined
+              ? row
+              : {
+                  ...row,
+                  appId: composition.appId,
+                  appName: composition.appName,
+                  serviceId: composition.serviceId,
+                  serviceName: composition.serviceName,
+                  dependencies: composition.pins,
+                };
+          })
+      );
     });
 
+    const remove = (deploymentId: string) =>
+      Effect.gen(function* () {
+        const deployment = yield* store.read(deploymentId);
+        if (deployment === undefined) {
+          return false;
+        }
+        yield* store
+          .beginRemoval(deploymentId)
+          .pipe(Effect.mapError(compositionFailure));
+        if (deployment.lifecycle === "workflow") {
+          yield* durable.interrupt(targetOf(deployment));
+        }
+        yield* destroy(deployment);
+        yield* store
+          .finishRemoval(deploymentId)
+          .pipe(Effect.mapError(compositionFailure));
+        return true;
+      });
+
     const reconcile = Effect.gen(function* () {
+      const pendingRemovals = yield* store.pendingRemovals;
+      for (const deployment of pendingRemovals) {
+        if (deployment.lifecycle === "workflow") {
+          yield* durable.interrupt(targetOf(deployment));
+        }
+        yield* destroy(deployment);
+        yield* store.finishRemoval(deployment.deploymentId);
+      }
       const { deployments, unreadable } = yield* Effect.orDie(store.list);
       if (unreadable > 0) {
         return yield* unreadableStartup(
           "Deployment records hold entries this server cannot read; they were not replaced"
         );
       }
-      const interrupted: Deployment[] = [];
-      for (const deployment of deployments) {
+      const remaining = new Map(
+        yield* Effect.forEach(deployments, (deployment) =>
+          Effect.gen(function* () {
+            const composition = yield* store.readComposition(
+              deployment.deploymentId
+            );
+            return [
+              deployment.deploymentId,
+              { deployment, pins: composition?.pins ?? [] },
+            ] as const;
+          })
+        )
+      );
+      const ordered: Deployment[] = [];
+      while (remaining.size > 0) {
+        const ready = [...remaining.values()].filter((entry) =>
+          entry.pins.every((pin) => !remaining.has(pin.deploymentId))
+        );
+        if (ready.length === 0) {
+          return yield* unreadableStartup(
+            "Deployment dependencies contain a cycle; nothing was retargeted"
+          );
+        }
+        for (const entry of ready) {
+          ordered.push(entry.deployment);
+          remaining.delete(entry.deployment.deploymentId);
+        }
+      }
+      for (const deployment of ordered) {
+        if (deployment.status === "ready") {
+          yield* unpublish(deployment.deploymentId);
+          yield* restoreLive(deployment);
+        }
+      }
+      for (const deployment of ordered) {
         const { deploymentId, status } = deployment;
         if (status === "failed" || status === "degraded") {
           continue;
@@ -420,25 +572,12 @@ export const deploymentsLayer: Layer.Layer<
             yield* Effect.orDie(store.markDegraded(deploymentId, "server"));
             continue;
           }
-          interrupted.push(deployment);
+          yield* Effect.exit(createDeployment(deployment));
+          const resumed = yield* store.read(deploymentId);
+          if (resumed?.status === "preparing") {
+            yield* restoreLive(deployment);
+          }
           continue;
-        }
-        yield* unpublish(deploymentId);
-        yield* restoreLive(deployment);
-      }
-      for (const deployment of interrupted) {
-        // Re-running the create replays or resumes the recorded workflow;
-        // its cleanup marks the deployment failed when resuming is not
-        // possible.
-        yield* Effect.exit(createDeployment(deployment));
-        const resumed = yield* Effect.orDie(
-          store.read(deployment.deploymentId)
-        );
-        if (resumed?.status === "preparing") {
-          // The recorded run had already completed, so re-running it
-          // returns without re-publishing; liveness has to be
-          // re-established here.
-          yield* restoreLive(deployment);
         }
       }
       return undefined;
@@ -453,6 +592,13 @@ export const deploymentsLayer: Layer.Layer<
       deploy,
       merge,
       statuses,
+      remove,
+      removeService: (serviceId: string) =>
+        store
+          .removeService(serviceId)
+          .pipe(Effect.mapError(compositionFailure)),
+      apps: store.listApps,
+      services: store.listServices,
       rename: (deploymentId: string, displayName: string) =>
         store
           .rename(deploymentId, displayName)

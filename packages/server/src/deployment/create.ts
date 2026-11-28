@@ -226,6 +226,9 @@ const cancellableBody = <A, E, R>(
   body: Effect.Effect<A, E, R>
 ): Effect.Effect<A, E | DeployFailure, R> =>
   Effect.gen(function* () {
+    if (yield* Deferred.isDone(guard.cancel)) {
+      return yield* cancelledFailure();
+    }
     const cancelled = yield* Effect.forkChild(
       Effect.as(Deferred.await(guard.cancel), "cancelled" as const)
     );
@@ -330,13 +333,6 @@ export const deploymentCreateLayer = Layer.effect(
         Effect.gen(function* () {
           const executionId = yield* deploymentCreate.executionId(target);
           yield* deploymentCreate.interrupt(executionId);
-          // A recorded result means the run is terminal: its body already
-          // ended and released its guard, so no live body can be waited on
-          // and registering a fresh guard would only ever await a stop
-          // nobody completes. A pending execution is live in this process:
-          // its create registered the guard before requesting the run, and
-          // that same guard is signalled and awaited, so the pre-start
-          // race still lands on the one live guard.
           const recorded = yield* deploymentCreate.poll(executionId);
           if (Option.isSome(recorded)) {
             return;
@@ -345,6 +341,15 @@ export const deploymentCreateLayer = Layer.effect(
             guards.register(target.deploymentId)
           );
           yield* Deferred.succeed(guard.cancel, undefined);
+          yield* deploymentCreate.execute(target).pipe(
+            Effect.onExit((exit) =>
+              guards.pending(target.deploymentId) === guard &&
+              answeredWithoutRun(exit)
+                ? guards.answeredWithoutRun(guard)
+                : Effect.void
+            ),
+            Effect.ignore
+          );
           yield* Deferred.await(guard.stop);
         }),
     };

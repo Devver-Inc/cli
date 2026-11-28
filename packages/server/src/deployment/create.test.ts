@@ -194,6 +194,18 @@ const harness = (options: HarnessOptions) => {
     proxyPort: options.answerPort,
   };
   const storeService: StoreService = {
+    resolveComposition: () =>
+      Effect.die("Legacy workflows must not resolve service membership"),
+    // oxlint-disable-next-line effecttsgo/effect-succeed-with-void -- the legacy store has no composition record; undefined is the result, not a void effect.
+    readComposition: () => Effect.succeed<undefined>(undefined),
+    releaseConnections: () => Effect.void,
+    assertRemovable: () => Effect.void,
+    beginRemoval: () => Effect.void,
+    finishRemoval: () => Effect.void,
+    pendingRemovals: Effect.succeed([]),
+    removeService: () => Effect.void,
+    listApps: Effect.succeed([]),
+    listServices: Effect.succeed([]),
     record: () => Effect.void,
     readSpecification: (deploymentId) =>
       Effect.sync(() => specifications.get(deploymentId)),
@@ -425,6 +437,30 @@ test("an uncancelled create publishes, marks ready and returns its URL", async (
     );
   } finally {
     http.close();
+    rmSync(probe.instance, { recursive: true, force: true });
+  }
+});
+
+test("interrupting before a create prevents later publication", async () => {
+  const probe = harness({
+    prepareMode: "fast",
+    slowReserve: false,
+    committed: null,
+    answerPort: 45_679,
+  });
+  try {
+    await withRunner(probe, (runner) =>
+      Effect.gen(function* () {
+        const created = target();
+        yield* runner
+          .interrupt(created)
+          .pipe(Effect.timeout("3 seconds"), Effect.orDie);
+        const exit = yield* Effect.exit(runner.create(created));
+        expect(Exit.isFailure(exit)).toBe(true);
+        expect(probe.events).toEqual([]);
+      })
+    );
+  } finally {
     rmSync(probe.instance, { recursive: true, force: true });
   }
 });

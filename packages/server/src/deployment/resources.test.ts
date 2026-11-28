@@ -251,6 +251,18 @@ const deploymentsHarness = (probe: Kit): Layer.Layer<HarnessServices> => {
     proxyPort: probe.answerPort,
   };
   const storeService: StoreService = {
+    resolveComposition: () =>
+      Effect.die("Legacy resources must not resolve service membership"),
+    // oxlint-disable-next-line effecttsgo/effect-succeed-with-void -- the legacy store has no composition record; undefined is the result, not a void effect.
+    readComposition: () => Effect.succeed<undefined>(undefined),
+    releaseConnections: () => Effect.void,
+    assertRemovable: () => Effect.void,
+    beginRemoval: () => Effect.void,
+    finishRemoval: () => Effect.void,
+    pendingRemovals: Effect.succeed([]),
+    removeService: () => Effect.void,
+    listApps: Effect.succeed([]),
+    listServices: Effect.succeed([]),
     record: () => Effect.void,
     readSpecification: (deploymentId) =>
       Effect.sync(() => probe.specifications.get(deploymentId)),
