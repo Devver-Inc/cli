@@ -562,8 +562,6 @@ export const deploymentsLayer: Layer.Layer<
           }
           continue;
         }
-        yield* unpublish(deploymentId);
-        yield* restoreLive(deployment);
       }
       return undefined;
     });
