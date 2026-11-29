@@ -1,0 +1,4 @@
+app: poopeedoo
+service: backend
+process:
+  run: node server.ts

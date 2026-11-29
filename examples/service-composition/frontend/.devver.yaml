@@ -1,0 +1,10 @@
+app: poopeedoo
+service: frontend
+depends_on: [backend]
+bindings:
+  runtime:
+    BACKEND_URL:
+      service: backend
+      output: url
+process:
+  run: node server.ts

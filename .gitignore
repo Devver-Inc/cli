@@ -52,3 +52,4 @@ repos
 
 # Amp orb portals
 .amp/portals/*
+.amp/in/

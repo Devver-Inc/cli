@@ -4,6 +4,8 @@ Local servers can deploy several services that make up one application: a fronte
 
 This page documents the local behavior. Cloud deployments reject multi-service configuration for now.
 
+For a working two-repository example and reusable orb services, see [Try service composition](../examples/service-composition/README.md).
+
 ## Vocabulary
 
 An **organization** contains **projects**. A project contains **apps**. An app groups **services** (a backend, a frontend, a docs page). A **deployment** is one deployed version of one service. A local server has exactly one implicit project and one or more apps.
