@@ -332,7 +332,8 @@ export interface GitService {
   readonly committedFile: (
     repositoryId: string,
     commit: string,
-    path: string
+    path: string,
+    source?: string
   ) => Effect.Effect<string | null, GitFailure, ChildProcessSpawner>;
   readonly removeWorktree: (
     repositoryId: string,
@@ -393,10 +394,11 @@ const committedFileOf = (
   repositories: string,
   repositoryId: string,
   commit: string,
-  path: string
+  path: string,
+  source?: string
 ) =>
   Effect.gen(function* () {
-    const bare = bareRepository(repositories, repositoryId);
+    const bare = source ?? bareRepository(repositories, repositoryId);
     const entry = yield* git(bare, "ls-tree", ["ls-tree", commit, "--", path]);
     if (entry === "") {
       return null;
@@ -587,11 +589,17 @@ export const openGit = (options: {
           }
           return subjects;
         }).pipe(Effect.orDie),
-      committedFile: (repositoryId, commit, path) =>
+      committedFile: (repositoryId, commit, path, source) =>
         withinRepository(
           repositoryId,
           recover(
-            committedFileOf(options.repositories, repositoryId, commit, path)
+            committedFileOf(
+              options.repositories,
+              repositoryId,
+              commit,
+              path,
+              source
+            )
           )
         ),
       removeWorktree: (repositoryId, worktree) =>

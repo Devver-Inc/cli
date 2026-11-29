@@ -1,4 +1,4 @@
-import { Console, Data, Effect } from "effect";
+import { Console, Data, Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
 import {
@@ -198,12 +198,24 @@ export const deploy = Command.make(
   {
     verbose: Flag.Boolean("verbose").pipe(Flag.withDefault(false)),
     open: Flag.Boolean("open").pipe(Flag.withDefault(false)),
+    service: Flag.String("service").pipe(Flag.optional),
   },
-  ({ verbose, open }) =>
+  ({ verbose, open, service }) =>
     Effect.gen(function* () {
       const target = (yield* Effect.tryPromise(readConfig))["local-target"];
       if (target !== undefined) {
-        return yield* localDeploy(target, verbose, open);
+        return yield* localDeploy(
+          target,
+          verbose,
+          open,
+          Option.getOrUndefined(service)
+        );
+      }
+      if (Option.isSome(service)) {
+        return yield* new DeploymentError({
+          message:
+            "--service is only supported for local deployments. Select a local server with 'devver attach' first.",
+        });
       }
       if (open) {
         return yield* new DeploymentError({

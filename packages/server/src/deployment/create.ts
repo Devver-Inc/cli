@@ -202,6 +202,9 @@ const cancellableBody = <A, E, R>(
   body: Effect.Effect<A, E, R>
 ): Effect.Effect<A, E | DeployFailure, R> =>
   Effect.gen(function* () {
+    if (yield* Deferred.isDone(guard.cancel)) {
+      return yield* cancelledFailure();
+    }
     const cancelled = yield* Effect.forkChild(
       Effect.as(Deferred.await(guard.cancel), "cancelled" as const)
     );
@@ -301,6 +304,15 @@ export const deploymentCreateLayer = Layer.effect(
             guards.register(target.deploymentId)
           );
           yield* Deferred.succeed(guard.cancel, undefined);
+          yield* deploymentCreate.execute(target).pipe(
+            Effect.onExit((exit) =>
+              guards.pending(target.deploymentId) === guard &&
+              answeredWithoutRun(exit)
+                ? guards.answeredWithoutRun(guard)
+                : Effect.void
+            ),
+            Effect.ignore
+          );
           yield* Deferred.await(guard.stop);
         }),
     };

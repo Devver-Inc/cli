@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { readFile, realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, readFile, realpath } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 
 import { Data, Effect, Schema } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
@@ -9,6 +9,9 @@ import type { ProcessFailure } from "../exec";
 import { runProcess } from "../exec";
 import { locateAube } from "../packaged-tools";
 import type { ProcessRecipe } from "./config";
+import { bindingEnvironment } from "./environment";
+import { prepareFnoxLaunch } from "./fnox";
+import { insideDirectory, serviceDirectory } from "./root";
 import { launchRuleFor } from "./stacks/launch-rules";
 import type { DaemonSpec, WorkloadTarget } from "./types";
 
@@ -64,7 +67,8 @@ async function packagedCommand(
 
 const run = (
   command: string,
-  directory: string
+  directory: string,
+  env?: Readonly<Record<string, string>>
 ): Effect.Effect<
   void,
   ProcessPrepareFailure | ProcessFailure,
@@ -87,12 +91,59 @@ const run = (
           ? Effect.fail(failed("Process command is missing an executable"))
           : runProcess(file, args, {
               cwd: directory,
+              env: env === undefined ? undefined : { ...env },
+              extendEnv: true,
               timeoutMs: INSTALL_TIMEOUT_MS,
               maxBufferBytes: INSTALL_MAX_BUFFER,
               forceKillAfterMs: FORCE_KILL_AFTER_MS,
             }).pipe(Effect.asVoid)
     )
   );
+
+const implicitInstallDirectory = (
+  checkout: string,
+  directory: string,
+  manager: string
+) =>
+  Effect.gen(function* () {
+    const lockfile = lockfiles.get(manager);
+    if (lockfile === undefined || directory === checkout) {
+      return directory;
+    }
+    let candidate = directory;
+    while (insideDirectory(checkout, candidate)) {
+      const file = join(candidate, lockfile);
+      const usable = yield* Effect.tryPromise({
+        try: async () =>
+          (await lstat(file)).isFile() &&
+          insideDirectory(checkout, await realpath(file)),
+        catch: () => false,
+      }).pipe(Effect.orElseSucceed(() => false));
+      if (usable) {
+        const committed = yield* runProcess(
+          "git",
+          [
+            "cat-file",
+            "-e",
+            `HEAD:${relative(checkout, file).replaceAll("\\", "/")}`,
+          ],
+          {
+            cwd: checkout,
+            timeoutMs: 10_000,
+            maxBufferBytes: 1024,
+          }
+        ).pipe(Effect.match({ onFailure: () => false, onSuccess: () => true }));
+        if (committed) {
+          return candidate;
+        }
+      }
+      if (candidate === checkout) {
+        break;
+      }
+      candidate = dirname(candidate);
+    }
+    return directory;
+  });
 
 const installFallback = (
   manager: string,
@@ -159,7 +210,7 @@ const managedDevCommand = (
 
 export const prepareProcess = (
   recipe: ProcessRecipe,
-  { worktree, port }: WorkloadTarget
+  target: WorkloadTarget
 ): Effect.Effect<
   DaemonSpec,
   ProcessPrepareFailure | ProcessFailure,
@@ -167,9 +218,19 @@ export const prepareProcess = (
 > =>
   Effect.gen(function* () {
     const { install, build, run: start } = recipe;
-    const directory = yield* Effect.tryPromise({
-      try: async () => await realpath(worktree),
-      catch: () => failed("The process checkout is not usable"),
+    const { port } = target;
+    const { checkout, directory } = yield* Effect.tryPromise({
+      try: async () => await serviceDirectory(target.worktree, target.root),
+      catch: () =>
+        failed("The process root must be a directory inside the checkout"),
+    });
+    const { buildEnv, runtimeEnv } = yield* Effect.try({
+      try: () => ({
+        buildEnv: bindingEnvironment(target.buildEnv ?? {}),
+        runtimeEnv: bindingEnvironment(target.runtimeEnv ?? {}),
+      }),
+      catch: () =>
+        failed("Process bindings contain an unsafe environment variable"),
     });
     const command = commandParts(start, port);
     const [manager, action, script] = command;
@@ -181,27 +242,45 @@ export const prepareProcess = (
       action === "run" &&
       script !== undefined
     ) {
-      yield* run("aube install --frozen-lockfile", directory).pipe(
-        Effect.catch(() => installFallback(manager ?? "", directory))
+      const installDirectory = yield* implicitInstallDirectory(
+        checkout,
+        directory,
+        manager ?? ""
+      );
+      yield* run("aube install --frozen-lockfile", installDirectory).pipe(
+        Effect.catch(() => installFallback(manager ?? "", installDirectory))
       );
     }
     if (build !== undefined) {
-      yield* run(build, directory);
+      yield* run(build, directory, buildEnv);
     }
+    const environment = {
+      ...runtimeEnv,
+      HOST: "127.0.0.1",
+      HOSTNAME: "127.0.0.1",
+      PORT: String(port),
+    };
+    const launched = yield* managedDevCommand(
+      yield* Effect.tryPromise({
+        try: async () => await packagedCommand(command),
+        catch: () => failed("The process executable is not available"),
+      }),
+      directory,
+      port
+    );
     return {
-      command: yield* managedDevCommand(
-        yield* Effect.tryPromise({
-          try: async () => await packagedCommand(command),
-          catch: (cause) =>
-            cause instanceof ProcessPrepareFailure
-              ? cause
-              : failed("Process commands must be plain executable arguments"),
-        }),
-        directory,
-        port
-      ),
+      command:
+        recipe.secrets === undefined
+          ? launched
+          : yield* prepareFnoxLaunch(
+              recipe.secrets.config,
+              target,
+              directory,
+              launched,
+              environment
+            ).pipe(Effect.mapError((error) => failed(error.message))),
       dir: directory,
-      env: { HOST: "127.0.0.1", HOSTNAME: "127.0.0.1", PORT: String(port) },
+      env: environment,
       port,
     } satisfies DaemonSpec;
   });

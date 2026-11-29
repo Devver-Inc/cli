@@ -1,5 +1,9 @@
 import { Effect, Schema } from "effect";
 
+import {
+  CompositionNameSchema,
+  CompositionSchema,
+} from "../../../../server/config";
 import { ApiClient } from "./client";
 
 const DeploymentId = Schema.String.check(Schema.isUUID(4));
@@ -8,6 +12,7 @@ const Commit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u));
 export const LocalDeploymentRequestSchema = Schema.Struct({
   source: Schema.String.check(Schema.isMinLength(1)),
   commit: Commit,
+  service: Schema.optional(CompositionNameSchema),
 });
 
 export const LocalDeploymentSchema = Schema.Struct({
@@ -17,6 +22,7 @@ export const LocalDeploymentSchema = Schema.Struct({
   parentDeploymentId: Schema.NullOr(DeploymentId),
   secondParentDeploymentId: Schema.optional(Schema.NullOr(DeploymentId)),
   url: Schema.String,
+  composition: Schema.optional(CompositionSchema),
 });
 
 const LocalDeploymentStatuses = Schema.Array(
@@ -31,6 +37,18 @@ const LocalDeploymentStatuses = Schema.Array(
     parentDeploymentId: Schema.optional(Schema.NullOr(DeploymentId)),
     secondParentDeploymentId: Schema.optional(Schema.NullOr(DeploymentId)),
     displayName: Schema.optional(Schema.NullOr(Schema.String)),
+    appName: Schema.optional(Schema.String),
+    serviceName: Schema.optional(Schema.String),
+    appId: Schema.optional(DeploymentId),
+    serviceId: Schema.optional(DeploymentId),
+    dependencies: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          service: Schema.String,
+          deploymentId: DeploymentId,
+        })
+      )
+    ),
     status: Schema.Literals(["preparing", "ready", "failed", "degraded"]),
     stage: Schema.NullOr(
       Schema.Literals([
@@ -54,7 +72,51 @@ export const listLocalDeployments = Effect.gen(function* () {
   return yield* api.get("/deployments", LocalDeploymentStatuses);
 });
 
+export const listLocalApps = Effect.gen(function* () {
+  const api = yield* ApiClient;
+  return yield* api.get(
+    "/apps",
+    Schema.Array(
+      Schema.Struct({ appId: DeploymentId, appName: CompositionNameSchema })
+    )
+  );
+});
+
+export const listLocalServices = Effect.gen(function* () {
+  const api = yield* ApiClient;
+  return yield* api.get(
+    "/services",
+    Schema.Array(
+      Schema.Struct({
+        serviceId: DeploymentId,
+        appId: DeploymentId,
+        serviceName: CompositionNameSchema,
+      })
+    )
+  );
+});
+
 const RenameResponse = Schema.Struct({ displayName: Schema.String });
+
+const RemovalResponse = Schema.Struct({ removed: DeploymentId });
+
+export const removeLocalDeployment = (deploymentId: string) =>
+  Effect.gen(function* () {
+    const api = yield* ApiClient;
+    return yield* api.delete(
+      `/deployments/${encodeURIComponent(deploymentId)}`,
+      RemovalResponse
+    );
+  });
+
+export const removeLocalService = (serviceId: string) =>
+  Effect.gen(function* () {
+    const api = yield* ApiClient;
+    return yield* api.delete(
+      `/services/${encodeURIComponent(serviceId)}`,
+      RemovalResponse
+    );
+  });
 
 export const mergeLocalDeployments = (
   firstDeploymentId: string,

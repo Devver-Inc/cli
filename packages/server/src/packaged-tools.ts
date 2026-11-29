@@ -65,3 +65,12 @@ export async function locateFerron() {
   }
   return ferron;
 }
+
+export async function locateFnox() {
+  const toolsDirectory = await packagedToolsDirectory();
+  const fnox = join(toolsDirectory, `fnox${EXECUTABLE}`);
+  if (!(await lstat(fnox)).isFile()) {
+    throw new Error("Packaged fnox is not a regular file");
+  }
+  return fnox;
+}

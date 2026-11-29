@@ -1,6 +1,14 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
-import { Context, Effect, Layer, Option, RcMap, Schema } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Layer,
+  Option,
+  RcMap,
+  Schema,
+} from "effect";
 import type { Scope } from "effect";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
@@ -28,12 +36,14 @@ import type { GitFailure, GitService } from "../git-source";
 import { InstanceDirectory } from "../instance-directory";
 import type { InstanceDirectoryService } from "../instance-directory";
 import { restorePrivateDirectory } from "../private-state";
+import { CompositionFailure } from "./composition";
 import type { StaticDeploymentTarget } from "./create";
 import { DeploymentStartupError, hostFailure, SAFE_DETAIL } from "./failures";
 import { reachable } from "./readiness";
 import { DeployStageSchema } from "./record";
 import {
   specificationOf,
+  withDefaultIntent,
   DeploymentSpecificationSchema,
 } from "./specification";
 import type { DeploymentSpecification } from "./specification";
@@ -49,6 +59,10 @@ export interface EnginesService {
   readonly for: (
     deploymentId: string
   ) => Effect.Effect<ResourceEngine, EngineError, Scope.Scope>;
+  readonly restored: (
+    deploymentId: string,
+    ready: boolean
+  ) => Effect.Effect<void>;
 }
 
 export const Engines = Context.Service<EnginesService>("devver/server/Engines");
@@ -153,6 +167,10 @@ interface ProviderDeps {
   readonly spawner: Spawner;
   readonly client: HttpService;
   readonly worktrees: string;
+  readonly restorations: ReadonlyMap<
+    string,
+    Deferred.Deferred<undefined, ProviderFailure>
+  >;
 }
 
 const deploymentStillPreparing = (store: StoreService, deploymentId: string) =>
@@ -228,7 +246,8 @@ const workspaceProvider = (deps: ProviderDeps) => ({
 const resolveSpecification = (
   deps: ProviderDeps,
   repositoryId: string,
-  commit: string
+  commit: string,
+  selector?: string
 ) =>
   Effect.gen(function* () {
     const committed = yield* deps.git
@@ -249,10 +268,13 @@ const resolveSpecification = (
           )
         )
       );
-    const specification = specificationOf(committed);
-    return specification instanceof DeployFailure
-      ? yield* providerFailed(specification)
-      : specification;
+    const specification = specificationOf(committed, selector);
+    if (specification instanceof DeployFailure) {
+      return yield* providerFailed(specification);
+    }
+    return selector === undefined
+      ? specification
+      : withDefaultIntent(specification);
   });
 
 const specificationStoreFailure = () =>
@@ -273,12 +295,16 @@ const hostedWorkloadProvider = (deps: ProviderDeps) => ({
         .readSpecification(input.deploymentId)
         .pipe(Effect.mapError(specificationStoreFailure));
       if (specification === undefined) {
+        const record = yield* deps.store
+          .read(input.deploymentId)
+          .pipe(Effect.mapError(specificationStoreFailure));
         const resolved =
           previousOutput === undefined
             ? yield* resolveSpecification(
                 deps,
                 input.repositoryId,
-                input.commit
+                input.commit,
+                record?.serviceSelector
               )
             : yield* Effect.suspend(() =>
                 decodeSpecification(previousOutput.specification ?? null).pipe(
@@ -290,6 +316,62 @@ const hostedWorkloadProvider = (deps: ProviderDeps) => ({
           .recordSpecification(input.deploymentId, resolved)
           .pipe(Effect.mapError(specificationStoreFailure));
       }
+      const { intent } = specification;
+      const composition =
+        intent === undefined
+          ? undefined
+          : yield* Effect.gen(function* () {
+              const record = yield* deps.store.read(input.deploymentId);
+              return yield* deps.store.resolveComposition(
+                {
+                  deploymentId: input.deploymentId,
+                  repositoryId: input.repositoryId,
+                  repositoryName: basename(
+                    record?.source ?? input.repositoryId
+                  ),
+                  intent,
+                },
+                deps.host.url
+              );
+            }).pipe(
+              Effect.mapError((error) =>
+                error instanceof CompositionFailure
+                  ? providerFailed(
+                      new DeployFailure({
+                        stage: "config",
+                        message: `config: ${error.message}`,
+                      })
+                    )
+                  : specificationStoreFailure()
+              )
+            );
+      for (const pin of composition?.pins ?? []) {
+        const restoration = deps.restorations.get(pin.deploymentId);
+        if (restoration !== undefined) {
+          yield* Deferred.await(restoration);
+        }
+        const producer = yield* deps.store
+          .read(pin.deploymentId)
+          .pipe(Effect.mapError(specificationStoreFailure));
+        if (producer?.status !== "ready") {
+          return yield* providerFailed(
+            new DeployFailure({
+              stage: "readiness",
+              message: `readiness: dependency ${pin.service} is not ready; deploy or restore it first`,
+            })
+          );
+        }
+        yield* reachable(deps.host.url(pin.deploymentId)).pipe(
+          Effect.mapError(() =>
+            providerFailed(
+              new DeployFailure({
+                stage: "readiness",
+                message: `readiness: dependency ${pin.service} is unavailable; deploy or restore it first`,
+              })
+            )
+          )
+        );
+      }
       const slot = yield* deps.host
         .reserve(input.deploymentId)
         .pipe(
@@ -300,6 +382,10 @@ const hostedWorkloadProvider = (deps: ProviderDeps) => ({
       const prepared = yield* prepareWorkload(specification, {
         ...slot,
         worktree: input.worktree,
+        root: specification.root,
+        buildEnv: composition?.build,
+        runtimeEnv: composition?.runtime,
+        fnoxConfigDirectory: join(deps.worktrees, "..", "fnox"),
       }).pipe(
         Effect.provideService(
           DeploymentType,
@@ -368,6 +454,26 @@ export const enginesLayer: Layer.Layer<
     const store = yield* DeploymentStore;
     const spawner = yield* ChildProcessSpawner;
     const client = yield* HttpClient.HttpClient;
+    const restorations = new Map<
+      string,
+      Deferred.Deferred<undefined, ProviderFailure>
+    >();
+    const initial = yield* store.list.pipe(
+      Effect.mapError(
+        () =>
+          new DeploymentStartupError({
+            message: "Deployment restoration records could not be read",
+          })
+      )
+    );
+    for (const deployment of initial.deployments) {
+      if (deployment.status === "ready") {
+        restorations.set(
+          deployment.deploymentId,
+          yield* Deferred.make<undefined, ProviderFailure>()
+        );
+      }
+    }
     const providers = providersFor({
       git,
       host,
@@ -375,6 +481,7 @@ export const enginesLayer: Layer.Layer<
       spawner,
       client,
       worktrees: instance.worktrees,
+      restorations,
     });
     const leases = yield* RcMap.make<
       string,
@@ -392,7 +499,20 @@ export const enginesLayer: Layer.Layer<
           concurrency: 1,
         }),
     });
-    return { for: (deploymentId) => RcMap.get(leases, deploymentId) };
+    return {
+      for: (deploymentId) => RcMap.get(leases, deploymentId),
+      restored: (deploymentId, ready) => {
+        const restoration = restorations.get(deploymentId);
+        if (restoration === undefined) {
+          return Effect.void;
+        }
+        return Effect.asVoid(
+          ready
+            ? Deferred.succeed(restoration, undefined)
+            : Deferred.fail(restoration, providerInvalid())
+        );
+      },
+    };
   })
 );
 

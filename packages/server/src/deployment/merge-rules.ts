@@ -2,6 +2,7 @@ interface MergeSource {
   readonly repositoryId: string;
   readonly commit: string;
   readonly status: string;
+  readonly serviceSelector?: string | undefined;
 }
 
 export type MergeDecision =
@@ -30,6 +31,12 @@ export function mergeDecision(
   }
   if (first.source.repositoryId !== second.source.repositoryId) {
     return rejected("Both deployments must belong to the same repository");
+  }
+  if (
+    (first.source.serviceSelector ?? "default") !==
+    (second.source.serviceSelector ?? "default")
+  ) {
+    return rejected("Both deployments must belong to the same service");
   }
   if (first.source.status !== "ready" || second.source.status !== "ready") {
     return rejected("Both source deployments must be ready");

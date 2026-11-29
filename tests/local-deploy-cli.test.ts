@@ -302,6 +302,112 @@ test("deploy runs a committed process recipe on the reserved loopback port", asy
   }
 }, 180_000);
 
+test("service bindings survive restart and empty services remain discoverable for cleanup", async () => {
+  if (process.platform === "win32") {
+    return;
+  }
+  packagedTools();
+  const ws = workspace();
+  const backend = join(ws.root, "backend");
+  const frontend = join(ws.root, "frontend");
+  mkdirSync(backend);
+  mkdirSync(frontend);
+  writeFileSync(join(backend, "index.html"), "backend A");
+  writeFileSync(
+    join(backend, ".devver.yaml"),
+    "app: composed\nservice: backend\nstatic: {}\n"
+  );
+  writeFileSync(
+    join(frontend, ".devver.yaml"),
+    "app: composed\nservice: frontend\nbindings:\n  runtime:\n    api_url:\n      service: backend\n      output: url\nprocess:\n  run: node server.mjs\n"
+  );
+  writeFileSync(
+    join(frontend, "server.mjs"),
+    `import { createServer, get } from "node:http";
+const endpoint = new URL(process.env.api_url);
+createServer((_request, response) => {
+  get({ hostname: "127.0.0.1", port: endpoint.port, path: "/", headers: { Host: endpoint.host } }, (upstream) => {
+    response.write(process.env.api_url + "|");
+    upstream.pipe(response);
+  }).on("error", () => {
+    response.statusCode = 502;
+    response.end("Backend unavailable");
+  });
+}).listen(Number(process.env.PORT), process.env.HOST);
+`
+  );
+  for (const directory of [backend, frontend]) {
+    git(directory, "init", "-q", "-b", "main");
+    git(directory, "add", ".");
+    git(directory, "commit", "-q", "-m", "service fixture");
+  }
+  let running = await foreground(ws.env, "composing");
+  try {
+    expect((await ws.run(["attach", running.url])).status).toBe(0);
+    const empty = await ws.run(["service", "list"]);
+    expect(empty.status, empty.output).toBe(0);
+    expect(empty.output).toContain("No services found");
+    const producer = await ws.run(["deploy"], backend);
+    expect(producer.status, producer.output).toBe(0);
+    const first = APP_URL.exec(producer.output)?.groups;
+    const consumer = await ws.run(["deploy"], frontend);
+    expect(consumer.status, consumer.output).toBe(0);
+    const linked = APP_URL.exec(consumer.output)?.groups;
+    if (
+      first?.url === undefined ||
+      first.id === undefined ||
+      linked?.url === undefined ||
+      linked.id === undefined
+    ) {
+      throw new Error("Service deployments did not print their URLs and IDs");
+    }
+    const expected = `${first.url}|backend A`;
+    expect(await body(linked.url)).toEqual({ status: 200, text: expected });
+    writeFileSync(join(backend, "index.html"), "backend B");
+    git(backend, "add", ".");
+    git(backend, "commit", "-q", "-m", "new backend");
+    const newer = await ws.run(["deploy"], backend);
+    expect(newer.status, newer.output).toBe(0);
+    const second = APP_URL.exec(newer.output)?.groups;
+    if (second?.url === undefined || second.id === undefined) {
+      throw new Error("New backend deployment did not print its URL and ID");
+    }
+    expect((await body(second.url)).text).toBe("backend B");
+    expect(await body(linked.url)).toEqual({ status: 200, text: expected });
+    await stop(running.child);
+    running = await foreground(ws.env, "composing");
+    expect((await ws.run(["attach", running.url])).status).toBe(0);
+    expect(await body(linked.url)).toEqual({ status: 200, text: expected });
+    expect((await ws.run(["remove", first.id])).status).not.toBe(0);
+    expect((await ws.run(["remove", linked.id])).status).toBe(0);
+    expect((await ws.run(["remove", first.id])).status).toBe(0);
+    expect((await ws.run(["remove", second.id])).status).toBe(0);
+    const services = await ws.run(["service", "list"]);
+    expect(services.status, services.output).toBe(0);
+    for (const name of ["backend", "frontend"]) {
+      const line = services.output
+        .split("\n")
+        .find((entry) => entry.includes(`composed/${name}`));
+      const serviceId = /[0-9a-f-]{36}/u.exec(line ?? "")?.[0];
+      if (serviceId === undefined) {
+        throw new Error(`Empty ${name} service has no discoverable ID`);
+      }
+      const removed = await ws.run(["service", "remove", serviceId]);
+      expect(removed.status, removed.output).toBe(0);
+    }
+    expect((await ws.run(["service", "list"])).output).toContain(
+      "No services found"
+    );
+    expect(await body(`${running.url}/apps`)).toEqual({
+      status: 200,
+      text: "[]",
+    });
+  } finally {
+    await stop(running.child);
+    rmSync(ws.root, { recursive: true, force: true });
+  }
+}, 180_000);
+
 test("an unusable Aube lock falls back to the project's npm install", async () => {
   if (process.platform === "win32") {
     return;

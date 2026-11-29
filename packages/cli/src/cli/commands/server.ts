@@ -56,6 +56,16 @@ const status = Command.make("status", {}, () =>
             saveLocalDeployments(target.instanceId, deployments)
           ).pipe(Effect.ignore);
           for (const deployment of deployments) {
+            if (deployment.serviceName !== undefined) {
+              yield* Console.log(
+                `  ${deployment.appName ?? deployment.appId ?? "app"}/${deployment.serviceName}: ${deployment.status} (${deployment.deploymentId})`
+              );
+              for (const dependency of deployment.dependencies ?? []) {
+                yield* Console.log(
+                  `    ${dependency.service}: ${dependency.deploymentId}`
+                );
+              }
+            }
             if (deployment.status === "degraded") {
               yield* Console.log(
                 `  ${deployment.deploymentId}: degraded (${deployment.stage ?? "server"})`

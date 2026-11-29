@@ -58,7 +58,7 @@ Send the cloud URL to teammates or use it in your agent-assisted review workflow
 | **Setup** | `devver new server <name>`; no account | `devver cloud` and `devver auth login` |
 | **URL** | Loopback; not publicly shareable | Share the URL printed by `devver deploy` |
 
-Every deployment gives you a concrete revision to test and discuss. In the terminal UI, you can navigate local deployment history and explicitly merge two ready versions without changing your checkout. Devver does **not** collect feedback for you; share the cloud URL in the conversations and tools where your team already works.
+Every deployment gives you a concrete revision to test and discuss. In the terminal UI, you can navigate local deployment history and explicitly merge two ready versions without changing your checkout. Local servers can also compose several services into one app across repositories; see [Service composition](docs/service-composition.md). Devver does **not** collect feedback for you; share the cloud URL in the conversations and tools where your team already works.
 
 > [!IMPORTANT]
 > Local deployments run with **your user account's permissions**. Only deploy code you trust; local servers are not a sandbox. Their API and proxy bind to loopback.

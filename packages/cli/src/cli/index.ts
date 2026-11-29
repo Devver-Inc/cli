@@ -16,9 +16,11 @@ import { merge } from "./commands/merge";
 import { newCommand } from "./commands/new";
 import { organization } from "./commands/organization";
 import { project } from "./commands/project";
+import { remove } from "./commands/remove";
 import { repos } from "./commands/repos";
 import { secret } from "./commands/secret";
 import { server } from "./commands/server";
+import { service } from "./commands/service";
 import { tui } from "./commands/tui";
 import {
   deploymentIds,
@@ -49,9 +51,11 @@ const subcommands = [
   newCommand,
   organization,
   project,
+  remove,
   repos,
   secret,
   server,
+  service,
   tui,
 ] as const;
 
