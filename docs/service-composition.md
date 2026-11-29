@@ -108,6 +108,7 @@ When no ready producer exists, the deployment fails with a config error naming t
 ## Removing deployments, services and apps
 
 ```sh
+devver service list
 devver remove <deploymentId>       # remove one deployment
 devver service remove <serviceId>  # remove an empty service record
 ```
@@ -117,7 +118,7 @@ devver service remove <serviceId>  # remove an empty service record
 - `devver service remove` requires that the service has no live deployments and no active connections.
 - Removing a service's last record retires the app if it becomes empty. Retirement is metadata-only: historical deployments, links and identities stay readable; nothing is deleted.
 
-`devver server status` prints each deployment as `app/service` with its pinned dependencies, so you can see the composition before removing anything.
+`devver server status` prints each deployment as `app/service` with its pinned dependencies. `devver service list` lists registered services and their removal IDs even after all of their deployments have been removed. Removing deployments does not automatically remove their service records.
 
 ## Secrets with fnox
 
@@ -133,7 +134,24 @@ process:
     config: fnox.toml
 ```
 
-The committed file must be an age-encrypted fnox config (every secret value is an `age-encryption.org/v1` payload, providers age-only). The age identity lives outside the checkout in an owner-only file, by default `~/.config/devver/fnox/age.txt`; the server runs fnox with a clean environment and an isolated per-deployment `FNOX_CONFIG_DIR`, so secrets reach only the run process. They are never injected into install or build commands and never written to manifests, worktrees, command arguments, logs or error responses. Devver does not provision databases or other secret consumers; it only injects what the committed config decrypts to at runtime.
+The committed file must be an age-encrypted fnox config (every secret value is an `age-encryption.org/v1` payload, providers age-only). Provision the age identity outside the checkout at `<instance-directory>/fnox/age.txt`. On macOS and Linux, the instance directory is `${XDG_DATA_HOME:-$HOME/.local/share}/devver/servers/<server-name>`, using the environment of the server process. Each named server has its own identity. Deployments do not use `~/.config/devver/fnox/age.txt` or the ambient fnox identity.
+
+For an existing server named `my-server`, copy an existing age identity without overwriting a provisioned key:
+
+```sh
+instance="${XDG_DATA_HOME:-$HOME/.local/share}/devver/servers/my-server"
+identity=/absolute/path/to/age-identity.txt
+test -d "$instance" && test -f "$identity" && (
+  umask 077
+  mkdir -p "$instance/fnox" &&
+  chmod 700 "$instance/fnox" &&
+  (set -C; cat "$identity" > "$instance/fnox/age.txt")
+)
+```
+
+The `fnox` directory must be owned by the server's user with mode 0700, and `age.txt` must be an owner-only regular file with mode 0600. Symlinked identities are rejected. The copy refuses to replace an existing identity. Run provisioning as the server's user, with its data-directory environment; no CLI command provisions or rotates this key. Runtime secret injection is currently supported on macOS and Linux only.
+
+The server runs fnox with a clean environment and an isolated per-deployment `FNOX_CONFIG_DIR`, so secrets reach only the run process. They are never injected into install or build commands and never written to manifests, worktrees, command arguments, logs or error responses. Devver does not provision databases or other secret consumers; it only injects what the committed config decrypts to at runtime.
 
 ## Limitations
 

@@ -17,7 +17,15 @@ test.skipIf(process.platform === "win32")(
   () => {
     expect(
       manifestText({
-        daemons: new Map([[id, spec]]),
+        daemons: new Map([
+          [
+            id,
+            {
+              ...spec,
+              env: { ...spec.env, api_url: "http://backend.localhost" },
+            },
+          ],
+        ]),
         instanceDirectory: "/tmp/instance",
         proxyPort: 4000,
       })
@@ -33,7 +41,7 @@ tld = "localhost"
 host = "127.0.0.1"
 
 [daemons."${id}"]
-run = 'cd "/tmp/instance/worktrees/site" && PORT="4001" HOST="127.0.0.1" "npm" "run" "dev"'
+run = 'cd "/tmp/instance/worktrees/site" && PORT="4001" HOST="127.0.0.1" api_url="http://backend.localhost" "npm" "run" "dev"'
 dir = '/tmp/instance'
 port = { expect = [4001], bump = false }
 `

@@ -72,6 +72,30 @@ export const listLocalDeployments = Effect.gen(function* () {
   return yield* api.get("/deployments", LocalDeploymentStatuses);
 });
 
+export const listLocalApps = Effect.gen(function* () {
+  const api = yield* ApiClient;
+  return yield* api.get(
+    "/apps",
+    Schema.Array(
+      Schema.Struct({ appId: DeploymentId, appName: CompositionNameSchema })
+    )
+  );
+});
+
+export const listLocalServices = Effect.gen(function* () {
+  const api = yield* ApiClient;
+  return yield* api.get(
+    "/services",
+    Schema.Array(
+      Schema.Struct({
+        serviceId: DeploymentId,
+        appId: DeploymentId,
+        serviceName: CompositionNameSchema,
+      })
+    )
+  );
+});
+
 const RenameResponse = Schema.Struct({ displayName: Schema.String });
 
 const RemovalResponse = Schema.Struct({ removed: DeploymentId });
