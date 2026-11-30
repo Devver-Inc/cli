@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg: #101310;
+  --text: #e3e5e1;
+  --muted: #aaafaa;
+  --dim: #828b82;
+  --mint: #9ad2b5;
+  font:
+    17px/1.65 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+button,
+input {
+  font: inherit;
+}
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 1px solid var(--mint);
+  outline-offset: 3px;
+}
+section h1,
+section h2 {
+  margin: 0 0 16px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+section h1 {
+  font-size: 32px;
+}
+section h2 {
+  font-size: 28px;
+}
+section h3 {
+  font-size: 20px;
+  font-weight: 500;
+  margin: 24px 0 10px;
+  scroll-margin-top: 50px;
+}
+section p {
+  color: var(--muted);
+  margin: 0 0 14px;
+  max-width: 74ch;
+  overflow-wrap: anywhere;
+}
+section h1 + p,
+section h2 + p {
+  color: var(--text);
+}
+section p code {
+  font:
+    0.9em ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  color: var(--text);
+  background: #292e29;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
