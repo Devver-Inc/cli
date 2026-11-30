@@ -1,0 +1,149 @@
+<!doctype html>
+<!-- THROWAWAY PROTOTYPE: continuous Devver manual, quiet branching navigation on the left, text on the right. Sample copy, not authoritative docs. Open this file directly in a browser. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Devver — documentation prototype</title>
+  <style>
+    :root { color-scheme: dark; --bg:#101310; --text:#e3e5e1; --muted:#aaafaa; --dim:#828b82; --mint:#9ad2b5; }
+    * { box-sizing:border-box; }
+    html { scroll-behavior:smooth; }
+    body { margin:0; background:var(--bg); color:var(--text); font:17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    button, input { font:inherit; }
+    button { cursor:pointer; }
+    button:focus-visible, input:focus-visible { outline:1px solid var(--mint); outline-offset:3px; }
+    .layout { display:grid; grid-template-columns:290px minmax(0,850px); gap:clamp(90px,14vw,300px); padding:60px clamp(32px,4vw,85px) 150px; }
+    aside { position:sticky; top:60px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; scrollbar-width:thin; font:16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .tree-heading { color:var(--dim); margin:0 0 7px; }
+    .tree { display:grid; gap:9px; }
+    .node { display:block; width:100%; text-align:left; border:0; padding:0; background:none; color:var(--dim); font-weight:400; line-height:1.6; }
+    .node:hover, .node[aria-current] { color:var(--text); }
+    .node[aria-current] { font-weight:500; }
+    .detail { display:none; position:relative; margin:3px 0 4px 5px; padding-left:18px; }
+    .entry.active .detail { display:grid; gap:2px; }
+    .detail:before { content:""; position:absolute; left:0; top:0; bottom:12px; border-left:1px solid #4c554e; }
+    .detail a { position:relative; display:block; color:var(--muted); text-decoration:none; font-size:14px; }
+    .detail a:before { content:""; position:absolute; left:-18px; top:50%; width:11px; border-top:1px solid #4c554e; }
+    .detail a:hover, .detail a[aria-current] { color:var(--text); }
+    main { min-width:0; }
+    section { scroll-margin-top:50px; padding:0 0 85px; }
+    section + section { padding-top:55px; }
+    h1, h2 { margin:0 0 30px; font-weight:500; line-height:1.2; letter-spacing:-.025em; }
+    h1 { font-size:32px; }
+    h2 { font-size:28px; }
+    p { color:var(--muted); margin:0 0 23px; max-width:74ch; }
+    .lead { color:var(--text); }
+    h3 { font-size:20px; font-weight:500; margin:43px 0 17px; }
+    pre { overflow-x:auto; margin:28px 0; padding:18px 22px; border:1px solid #343a35; border-radius:12px; background:#1a1e1a; color:var(--text); font:14px/1.85 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:var(--text); background:#292e29; padding:1px 4px; border-radius:4px; }
+    .note { font-size:15px; color:var(--dim); }
+    footer { color:var(--dim); font-size:13px; padding:20px 0 120px; }
+    dialog { background:var(--bg); color:var(--text); border:1px solid #667870; padding:0; width:min(500px,calc(100vw - 32px)); margin:15vh auto auto; }
+    dialog::backdrop { background:#151b1ddd; }
+    .search-row { display:flex; align-items:center; gap:15px; padding:13px 17px; border-bottom:1px solid #56615d; color:var(--mint); }
+    .search-row input { flex:1; min-width:0; border:0; outline:0; background:none; color:var(--text); font-size:15px; }
+    .search-row input::placeholder { color:var(--dim); }
+    .search-row small { color:var(--dim); }
+    .results { padding:7px; max-height:50vh; overflow:auto; }
+    .result { width:100%; display:flex; justify-content:space-between; gap:12px; color:var(--muted); text-align:left; background:none; border:0; padding:10px; font-size:14px; }
+    .result:hover, .result:focus-visible { color:var(--text); background:#35413e; }
+    .result small { color:var(--dim); }
+    .empty { color:var(--dim); padding:12px; }
+    @media (max-width:800px) {
+      .layout { display:block; padding:25px 24px 90px; }
+      aside { position:relative; top:auto; max-height:310px; margin-bottom:70px; border-bottom:1px solid #56615d; }
+      section { padding-bottom:70px; }
+      section + section { padding-top:55px; }
+    }
+    @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside>
+      <nav aria-label="Documentation tree">
+        <div class="tree-heading">Devver</div>
+        <div class="tree" id="tree"></div>
+      </nav>
+    </aside>
+    <main>
+      <section id="installation"><h1>Installation</h1><p class="lead">Install the CLI, then choose where you want to test a revision: on your machine or in the cloud.</p><p>The npm package installs a native executable for your platform. Node is needed to install it, but not to run Devver.</p><pre>npm install -g @devver-inc/cli</pre><p>Open <code>devver</code> with no arguments to browse your deployment history in the terminal.</p><h3>Choose a path</h3><p>Local deployments give you a private preview. Cloud deployments give you a URL to share with your team.</p></section>
+      <section id="local"><h2>Run locally</h2><p class="lead">Attach a local server once, then deploy a committed revision from your working directory.</p><pre>devver new server demo
+cd /path/to/your/site
+devver deploy --open</pre><p>Open <code>devver</code> to browse previous deployments. The server stays attached for future commands; use <code>devver server status</code> to inspect it.</p><p class="note">Local deployments run with your user account’s permissions. Only deploy code you trust.</p></section>
+      <section id="cloud"><h2>Share in the cloud</h2><p class="lead">When someone else needs to open your preview, switch to cloud mode and select a project.</p><pre>devver cloud
+devver auth login
+devver project list
+devver init
+devver deploy</pre><p>Send the deployment URL to your teammates in the conversations and tools you already use.</p></section>
+      <section id="history"><h2>Follow the history</h2><p class="lead">Each node in the terminal UI is a deployed revision. The lines show where it came from and where it goes next.</p><pre>deployments
+▸ ●  hello
+  ├ from ↑ root · no parent
+  ├ url  http://localhost:57830/
+  ╰ next Merge Devver deployments
+  ●  Step 1
+  ◆  Merge Devver deployments  ⋈ merged here</pre><p>Move between nodes to inspect their URLs and relationships. The current node is brighter; the rest of the tree stays quiet.</p></section>
+      <section id="merge"><h2>Merge two versions</h2><p class="lead">Combine two ready local deployments without changing your checkout.</p><pre>devver merge &lt;first-id&gt; &lt;second-id&gt;</pre><p>The result becomes a new node with two parents in the deployment history. This does not merge Git branches.</p></section>
+      <section id="reference"><h2>Commands</h2><p class="lead">The CLI help is the source of truth for current commands and flags.</p><pre>devver --help
+devver server status
+devver --completions zsh</pre><p>Shell completions are available for Bash, Zsh and Fish. Regenerate them after upgrading to pick up new commands.</p></section>
+      <footer>╰ end of branch · prototype copy, not finished documentation</footer>
+    </main>
+  </div>
+  <dialog id="search" aria-label="Search documentation">
+    <div class="search-row">⌕ <input id="query" type="search" placeholder="Filter the manual…" aria-label="Filter the manual"><small>esc</small></div>
+    <div class="results" id="results"></div>
+  </dialog>
+  <script>
+    const pages = [
+      ['installation', 'Installation', 'START'],
+      ['local', 'Run locally', 'START'],
+      ['cloud', 'Share in the cloud', 'START'],
+      ['history', 'Follow the history', 'WORKFLOW'],
+      ['merge', 'Merge two versions', 'WORKFLOW'],
+      ['reference', 'Commands', 'REFERENCE']
+    ];
+    const tree = document.querySelector('#tree');
+    tree.innerHTML = pages.map(([id, title]) => `<div class="entry"><button class="node" data-id="${id}">${title}</button><div class="detail"><a href="#${id}">Overview</a><a href="#${id}-example">Example</a></div></div>`).join('');
+    pages.forEach(([id]) => { document.getElementById(id).querySelector('pre').id = `${id}-example`; });
+    function active() {
+      const index = Math.max(0, pages.findLastIndex(([id]) => document.getElementById(id).getBoundingClientRect().top < innerHeight * .35));
+      const onExample = document.getElementById(`${pages[index][0]}-example`).getBoundingClientRect().top < innerHeight * .35;
+      tree.querySelectorAll('.node').forEach((node, at) => {
+        node.parentElement.classList.toggle('active', at === index);
+        if (at === index) node.setAttribute('aria-current', 'location');
+        else node.removeAttribute('aria-current');
+        node.parentElement.querySelectorAll('.detail a').forEach((link, child) => {
+          if (at === index && child === Number(onExample)) link.setAttribute('aria-current', 'location');
+          else link.removeAttribute('aria-current');
+        });
+      });
+    }
+    tree.addEventListener('click', event => {
+      const button = event.target.closest('.node');
+      if (button) document.getElementById(button.dataset.id).scrollIntoView();
+    });
+    addEventListener('scroll', active, { passive:true });
+    addEventListener('resize', active);
+    active();
+    const dialog = document.querySelector('#search');
+    const query = document.querySelector('#query');
+    const results = document.querySelector('#results');
+    function filter() {
+      const matches = pages.filter(([id, title]) => `${title} ${document.getElementById(id).textContent}`.toLowerCase().includes(query.value.toLowerCase().trim()));
+      results.innerHTML = matches.length ? matches.map(([id, title, group]) => `<button class="result" data-id="${id}">${title}<small>${group.toLowerCase()}</small></button>`).join('') : '<div class="empty">No matching nodes.</div>';
+    }
+    function openSearch() { query.value = ''; filter(); dialog.showModal(); query.focus(); }
+    document.addEventListener('keydown', event => {
+      if (event.key === '/' && !dialog.open && !event.target.closest('input, textarea, [contenteditable]')) { event.preventDefault(); openSearch(); }
+    });
+    query.addEventListener('input', filter);
+    query.addEventListener('keydown', event => { if (event.key === 'Enter') results.querySelector('.result')?.click(); });
+    results.addEventListener('click', event => {
+      const button = event.target.closest('.result');
+      if (button) { dialog.close(); document.getElementById(button.dataset.id).scrollIntoView(); }
+    });
+  </script>
+</body>
+</html>
