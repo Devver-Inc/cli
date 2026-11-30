@@ -18,23 +18,58 @@ Cloud and local are explicit choices. A local URL stays on your machine; use the
 
 ## Get started
 
-Install the CLI, then choose where you want to test:
+Install the CLI to deploy your code and connect services in an app:
 
 ```sh
-npm install -g @devver-inc/cli
+npm install -g @devver-inc/cli@nightly
+devver --version
 ```
+
+Apps and linked services currently require the `nightly` channel from `develop`; the stable npm package does not include them yet. See the [documentation site](packages/docs/README.md) for the guides and local preview instructions.
 
 ### Test locally
 
-For a Git checkout containing a committed static site (for example, an `index.html` at its root):
+You need Git and a supported platform: macOS Apple Silicon or Linux x64. On Linux, `new server` also needs systemd and a working user session; `systemctl --user status` should be able to connect to the user bus. Containers and headless sessions often lack it. Use the [foreground fallback](#without-a-systemd-user-session) below in that case.
+
+For a Git checkout containing a committed static site, such as an `index.html` at its root:
 
 ```sh
-devver new server demo    # once; creates and attaches a local server
+devver new server app-demo
 cd /path/to/your/site
-devver deploy --open       # deploy the committed revision and open its URL
+devver init
+git add .devver.yaml
+git commit -m "Configure local deployment"
+devver deploy --verbose --open
+devver server status
+devver tui
 ```
 
-Open `devver` to browse previous deployments. The local server stays attached for future commands; use `devver server status` to inspect it or `devver detach` to clear the selection.
+`new server` creates and attaches a supervised server once. Use a **fresh name** after upgrading: existing servers keep their pinned binaries, and the CLI requires an exactly matching server version. Updating the CLI does not upgrade those servers.
+
+`init` writes `.devver.yaml`; review and commit it before deploying. Deployment reads the committed revision, not uncommitted config or source edits. For recognized single-root process projects, `init` asks you to review a run command instead; their runtimes and package managers must be on your `PATH` when you create the server. Nested or multiple projects need a manually reviewed recipe. Local code runs with your permissions, not in a sandbox.
+
+Use `devver tui` to browse deployments. Bare `devver` shows help. The server stays attached for future commands; `devver detach` clears that selection without stopping the server.
+
+### Without a systemd user session
+
+The npm install also provides `devver-server`. Keep this foreground process running in one terminal:
+
+```sh
+devver-server app-demo-foreground 4310
+```
+
+In a second terminal, attach to its control API, then continue with `cd`, `init`, commit and deploy above:
+
+```sh
+devver attach http://127.0.0.1:4310/api/v1
+devver server status
+```
+
+Choose an unused port if 4310 is occupied. Use the server from the same npm installation as the CLI. Standalone archives include it at `servers/<version>/devver-server`. Ctrl-C stops the foreground server; restart with the same name to reuse its stored deployments. This fallback needs no systemd session or cloud account.
+
+### Apps and services
+
+An app groups services that belong together, such as a frontend and its backend, across one or several repositories. Give each recipe the same `app` name and a distinct `service` name. Deploy each service separately, producer first, and use bindings to pass its URL to a consumer. A deployment is one version of one service, not the whole app. See the [service composition guide](docs/service-composition.md) for configuration and examples.
 
 ### Share through the cloud
 
@@ -44,17 +79,16 @@ From a Git checkout with a Devver cloud project:
 devver cloud
 devver auth login
 devver project list        # select your project
-devver init                # create the project's config if needed
 devver deploy              # prints the deployment URL
 ```
 
-Send the cloud URL to teammates or use it in your agent-assisted review workflow. Cloud deployment needs an account, project, and supported project configuration; `--open` currently works only for local deployments.
+Send the cloud URL to teammates or use it in your agent-assisted review workflow. Cloud deployment needs an account, project, and an existing, reviewed `.devver.yaml`. `devver init` does not generate cloud configuration. Service composition is local-only; `--open` currently works only for local deployments.
 
 ## Cloud or local
 
 |  | Local | Cloud |
 | :-- | :-- | :-- |
-| **Best for** | Testing a committed static site on your own machine | Sharing a test deployment with your team |
+| **Best for** | Testing committed static sites, process apps and composed services on your machine | Sharing a test deployment with your team |
 | **Setup** | `devver new server <name>`; no account | `devver cloud` and `devver auth login` |
 | **URL** | Loopback; not publicly shareable | Share the URL printed by `devver deploy` |
 
@@ -69,8 +103,8 @@ See [AGENTS.md](AGENTS.md) for the CLI/server architecture, [packages/README.md]
 
 | Channel | Command | What you get |
 | :-- | :-- | :-- |
-| Stable | `npm install -g @devver-inc/cli` | Latest stable release |
-| Nightly | `npm install -g @devver-inc/cli@nightly` | Builds from `develop` |
+| Stable | `npm install -g @devver-inc/cli` | Latest stable release; does not include apps and linked services yet |
+| Nightly | `npm install -g @devver-inc/cli@nightly` | Builds from `develop`, including apps and linked services |
 | Preview | `npm install -g @devver-inc/cli@dev` | Opt-in development build |
 
 The npm package installs the native executable for your platform. **Node is needed to install it, not to run `devver` or its packaged server; Bun is not needed at runtime either.** Supported native packages are macOS Apple Silicon and Linux x64. Windows releases are paused pending runtime verification. Local static serving bundles its tools, so server startup does not download them.
