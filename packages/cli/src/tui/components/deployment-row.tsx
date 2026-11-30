@@ -38,7 +38,14 @@ function nameOf(entry: FlatDeployment) {
 }
 
 function rowLabel(entry: FlatDeployment) {
-  return `${branchOf(entry)}${nameOf(entry)}${stateOf(entry)}`;
+  const service =
+    entry.serviceName === undefined ? "" : `${entry.serviceName} · `;
+  const dependencies = entry.dependencies?.map((pin) => pin.service).join(", ");
+  const wiring =
+    dependencies === undefined || dependencies === ""
+      ? ""
+      : `  → ${dependencies}`;
+  return `${branchOf(entry)}${service}${nameOf(entry)}${stateOf(entry)}${wiring}`;
 }
 
 function describe(entry: FlatDeployment | undefined) {
@@ -70,7 +77,7 @@ function echoFor(
   return merged ? "⋈ merged here" : "↓ child";
 }
 
-function LineageCard({
+function DeploymentSummary({
   cells,
   entry,
   byId,
@@ -91,7 +98,7 @@ function LineageCard({
     entry.secondParentId === undefined
       ? `↑ ${parent === undefined ? "root · no parent" : describe(parent)}`
       : `① ${describe(parent)}   ·   ② ${describe(byId.get(entry.secondParentId))}`;
-  const lines = [
+  const lines: (readonly [string, string])[] = [
     ["├ from ", from],
     [
       "├ url  ",
@@ -99,13 +106,23 @@ function LineageCard({
         ? "not reported by this server"
         : (entry.url ?? "none until ready"),
     ],
+    ...(entry.dependencies === undefined || entry.dependencies.length === 0
+      ? []
+      : [
+          [
+            "├ uses ",
+            entry.dependencies
+              .map((pin) => `${pin.service} @ ${pin.deploymentId.slice(0, 8)}`)
+              .join(" · "),
+          ] as const,
+        ]),
     [
       "╰ next ",
       children.length === 0
         ? "– leaf"
         : children.map((child) => describe(child)).join("   ·   "),
     ],
-  ] as const;
+  ];
   return (
     <box flexDirection="column" width="100%">
       {lines.map(([marker, body]): React.ReactNode => (
@@ -186,7 +203,10 @@ export function DeploymentRow({
             nodeFloor(entry.status)
           )}
           <span
-            fg={shade(selected ? theme.ink : theme.muted, Math.max(0.2, lit))}
+            fg={shade(
+              selected ? theme.ink : theme.muted,
+              Math.max(entry.serviceName === undefined ? 0.2 : 0.65, lit)
+            )}
           >
             {`  ${rowLabel(entry)}`}
           </span>
@@ -196,7 +216,12 @@ export function DeploymentRow({
         </text>
       </box>
       {selected && (
-        <LineageCard byId={byId} cells={cells} entry={entry} lit={laneLit} />
+        <DeploymentSummary
+          byId={byId}
+          cells={cells}
+          entry={entry}
+          lit={laneLit}
+        />
       )}
     </box>
   );
