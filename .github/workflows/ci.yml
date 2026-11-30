@@ -38,7 +38,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 12
+          version: 12.0.0
 
       - name: Install documentation dependencies
         run: |
@@ -103,7 +103,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 12
+          version: 12.0.0
 
       - name: Check and build documentation
         run: |
