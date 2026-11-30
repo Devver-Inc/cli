@@ -1,8 +1,43 @@
 import { TextAttributes } from "@opentui/core";
+import { useTerminalDimensions } from "@opentui/react";
 import type React from "react";
 
 import type { FlatDeployment } from "../deployments";
-import { terminalBackground, theme } from "../theme";
+import { scrollbarOptions, terminalBackground, theme } from "../theme";
+
+function DependencyPins({
+  entry,
+  byId,
+}: {
+  readonly entry: FlatDeployment;
+  readonly byId: ReadonlyMap<string, FlatDeployment>;
+}): React.ReactNode {
+  if (entry.dependencies === undefined) {
+    return null;
+  }
+  return (
+    <box flexDirection="column" width="100%">
+      <text fg={theme.mint}>
+        {entry.dependencies.length === 0
+          ? "Depends on: none"
+          : "Depends on · pinned deployments"}
+      </text>
+      {entry.dependencies.map((pin): React.ReactNode => {
+        const producer = byId.get(pin.deploymentId);
+        return (
+          <box flexDirection="column" key={pin.service} width="100%">
+            <text fg={theme.ink} wrapMode="word">
+              {`  ${pin.service} → ${pin.deploymentId}`}
+            </text>
+            <text fg={theme.muted} wrapMode="word">
+              {`  ${producer?.url ?? "URL unavailable"} · ${producer?.status ?? "deployment not listed"}`}
+            </text>
+          </box>
+        );
+      })}
+    </box>
+  );
+}
 
 function orElse(value: string | null | undefined, fallback: string) {
   const text = value?.trim();
@@ -43,11 +78,14 @@ export function DeploymentDetails({
   readonly entry: FlatDeployment;
   readonly byId: ReadonlyMap<string, FlatDeployment>;
 }): React.ReactNode {
+  const { height } = useTerminalDimensions();
   const stage =
     entry.stage === null || entry.stage === undefined
       ? ""
       : ` (${entry.stage})`;
   const fields = [
+    ["app", entry.appName ?? "not reported by this server"],
+    ["service", entry.serviceName ?? "not reported by this server"],
     ["name", orElse(entry.displayName, "unnamed · press r to name it")],
     ["id", entry.id],
     ["commit", entry.commit ?? "not reported by this server"],
@@ -61,11 +99,11 @@ export function DeploymentDetails({
   return (
     <box
       alignItems="center"
-      height="100%"
+      height={Math.max(1, height - 7)}
       justifyContent="center"
       left={0}
       position="absolute"
-      top={0}
+      top={3}
       width="100%"
       zIndex={10}
     >
@@ -78,17 +116,21 @@ export function DeploymentDetails({
         title=" deployment "
         titleColor={theme.mint}
         width="84%"
+        maxHeight="100%"
       >
-        {fields.map(([label, value]): React.ReactNode => (
-          <box flexDirection="row" height={1} key={label} width="100%">
-            <text wrapMode="none">
-              <span attributes={TextAttributes.BOLD} fg={theme.mint}>
-                {label.padEnd(11)}
-              </span>
-              <span fg={theme.ink}>{value}</span>
-            </text>
-          </box>
-        ))}
+        <scrollbox focused scrollbarOptions={scrollbarOptions}>
+          {fields.map(([label, value]): React.ReactNode => (
+            <box flexDirection="row" key={label} width="100%">
+              <text wrapMode="word">
+                <span attributes={TextAttributes.BOLD} fg={theme.mint}>
+                  {label.padEnd(11)}
+                </span>
+                <span fg={theme.ink}>{value}</span>
+              </text>
+            </box>
+          ))}
+          <DependencyPins entry={entry} byId={byId} />
+        </scrollbox>
       </box>
     </box>
   );

@@ -267,7 +267,7 @@ function hintFor({
   readonly merged: boolean;
 }) {
   if (details) {
-    return { hint: "Esc or d closes these details", more: "" };
+    return { hint: "↑/↓ scroll · Esc or d closes details", more: "" };
   }
   if (editing) {
     return { hint: "Enter save · Esc cancel", more: "" };
@@ -334,13 +334,17 @@ function LocalApp({
     };
   }, [target.loadDeployments]);
 
-  const diagram = deploymentGraph(
+  const deployments =
     result.kind === "loaded"
       ? flatten(
           buildTree(
             visibleDeployments(result.deployments, target.repositoryId).map(
               (entry) => ({
                 id: entry.deploymentId,
+                appId: entry.appId,
+                appName: entry.appName,
+                serviceName: entry.serviceName,
+                dependencies: entry.dependencies,
                 displayName: entry.displayName,
                 parentId: entry.parentDeploymentId ?? undefined,
                 secondParentId: entry.secondParentDeploymentId ?? undefined,
@@ -355,8 +359,10 @@ function LocalApp({
             )
           )
         )
-      : [],
-    glyphFor
+      : [];
+  const groups = Map.groupBy(deployments, (entry) => entry.appId);
+  const diagram = [...groups.values()].flatMap((entries) =>
+    deploymentGraph(entries, glyphFor)
   );
   const rows = diagram.map(({ entry }) => entry);
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -505,6 +511,10 @@ function LocalApp({
                   ...previous.deployments,
                   {
                     ...merged,
+                    appId: merged.composition?.appId,
+                    appName: merged.composition?.appName,
+                    serviceName: merged.composition?.serviceName,
+                    dependencies: merged.composition?.pins,
                     displayName: null,
                     status: "ready",
                     stage: null,
@@ -655,7 +665,7 @@ function LocalApp({
         flexGrow={1}
         minHeight={0}
         paddingX={1}
-        title=" deployments "
+        title=" apps / deployments · lanes show Git history "
         titleColor={theme.mint}
       >
         <scrollbox
@@ -670,17 +680,36 @@ function LocalApp({
             repositoryId={target.repositoryId}
           />
           {current !== undefined &&
-            diagram.map(({ entry, cells }): React.ReactNode => (
-              <DeploymentRow
-                byId={byId}
-                cells={cells}
-                current={current}
-                entry={entry}
-                key={entry.id}
-                focus={{ distances, progress, reach }}
-                marked={mergeSelection.includes(entry.id)}
-              />
-            ))}
+            diagram.map(({ entry, cells }, index): React.ReactNode => {
+              const suffix = `-${entry.repositoryId}`;
+              const appName =
+                entry.repositoryId !== undefined &&
+                entry.appName !== undefined &&
+                entry.appName.startsWith("repo-") &&
+                entry.appName.endsWith(suffix)
+                  ? entry.appName.slice(0, -suffix.length)
+                  : entry.appName;
+              return (
+                <box flexDirection="column" key={entry.id} width="100%">
+                  {(index === 0 ||
+                    diagram[index - 1]?.entry.appId !== entry.appId) && (
+                    <text fg={theme.mint} attributes={TextAttributes.BOLD}>
+                      {appName === undefined
+                        ? "Deployments · app not reported"
+                        : `App ${appName} · ${groups.get(entry.appId)?.length ?? 0} deployments`}
+                    </text>
+                  )}
+                  <DeploymentRow
+                    byId={byId}
+                    cells={cells}
+                    current={current}
+                    entry={entry}
+                    focus={{ distances, progress, reach }}
+                    marked={mergeSelection.includes(entry.id)}
+                  />
+                </box>
+              );
+            })}
         </scrollbox>
       </box>
       {details && current !== undefined && (
