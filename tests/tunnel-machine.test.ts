@@ -253,3 +253,53 @@ test("corrupt identity and enrollment state fail closed", async () => {
     await fixture.close();
   }
 });
+
+test("owner binding survives reopen and refuses a different account", async () => {
+  const fixture = await openFixture("devver-machine-owner-");
+  try {
+    const first = {
+      issuer: "https://auth.example",
+      subject: "account-a",
+      api: "https://share.dev.devver.app",
+    };
+    await Effect.runPromise(fixture.machine.bindOwner(first));
+    const bound = (await Effect.runPromise(fixture.machine.read)).owner;
+    expect(bound?.issuer).toBe(first.issuer);
+    expect(bound?.subject).toBe(first.subject);
+    expect(bound?.api).toBe(first.api);
+
+    const reopened = await Effect.runPromise(
+      openMachineTunnel(join(fixture.machine.path, "..", "tunnel.sqlite")).pipe(
+        Effect.provideService(ScopeModule.Scope, fixture.scope)
+      )
+    );
+    const persisted = (await Effect.runPromise(reopened.read)).owner;
+    expect(persisted?.issuer).toBe(first.issuer);
+    expect(persisted?.subject).toBe(first.subject);
+    expect(persisted?.api).toBe(first.api);
+
+    const mismatch = await Effect.runPromiseExit(
+      reopened.bindOwner({
+        issuer: "https://auth.example",
+        subject: "account-b",
+        api: first.api,
+      })
+    );
+    expect(mismatch._tag).toBe("Failure");
+    expect((await Effect.runPromise(reopened.read)).owner?.subject).toBe(
+      first.subject
+    );
+
+    await Effect.runPromise(
+      reopened.bindOwner({ ...first, api: "https://share.example" })
+    );
+    expect((await Effect.runPromise(reopened.read)).owner?.api).toBe(
+      "https://share.example"
+    );
+
+    await Effect.runPromise(reopened.clearIdentity);
+    expect((await Effect.runPromise(reopened.read)).owner).toBeUndefined();
+  } finally {
+    await fixture.close();
+  }
+});

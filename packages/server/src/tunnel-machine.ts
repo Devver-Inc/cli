@@ -364,8 +364,10 @@ export const openMachineTunnel = (path: string) =>
       Effect.mapError(() => unusable())
     );
 
-    const clearIdentity = sql`DELETE FROM tunnel_identity WHERE key = 0;
-      DELETE FROM tunnel_owner WHERE key = 0;`.pipe(
+    const clearIdentity = Effect.gen(function* () {
+      yield* sql`DELETE FROM tunnel_identity WHERE key = 0`;
+      yield* sql`DELETE FROM tunnel_owner WHERE key = 0`;
+    }).pipe(
       Effect.asVoid,
       Effect.mapError(() => unusable())
     );
