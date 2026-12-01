@@ -87,6 +87,36 @@ export const deploymentHandlers = HttpApiBuilder.group(
           )
         )
       )
+      .handle("publish", ({ params, payload }) =>
+        Effect.flatMap(Deployments, (deployments) =>
+          deployments
+            .publish(params.deploymentId, payload.shareToken)
+            .pipe(
+              Effect.mapError((error) =>
+                error instanceof DeployFailure
+                  ? error
+                  : serverFailure(
+                      "server: the deployment could not be published"
+                    )
+              )
+            )
+        )
+      )
+      .handle("unpublish", ({ params }) =>
+        Effect.flatMap(Deployments, (deployments) =>
+          deployments
+            .unpublish(params.deploymentId)
+            .pipe(
+              Effect.mapError((error) =>
+                error instanceof DeployFailure
+                  ? error
+                  : serverFailure(
+                      "server: the deployment could not be unpublished"
+                    )
+              )
+            )
+        )
+      )
       .handle("remove", ({ params }) =>
         Effect.gen(function* () {
           const deployments = yield* Deployments;

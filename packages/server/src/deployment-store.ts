@@ -101,6 +101,12 @@ export interface StoreService extends Record<string, unknown> {
   readonly removeService: (
     serviceId: string
   ) => Effect.Effect<void, CompositionFailure | SqlError>;
+  readonly publications: Effect.Effect<
+    readonly { readonly deploymentId: string }[],
+    SchemaError | SqlError
+  >;
+  readonly publish: (deploymentId: string) => Effect.Effect<void, SqlError>;
+  readonly unpublish: (deploymentId: string) => Effect.Effect<void, SqlError>;
   readonly listApps: Effect.Effect<
     readonly (typeof AppRow.Type)[],
     SchemaError | SqlError
@@ -245,6 +251,9 @@ export const openDeploymentStore = (path: string) =>
     yield* sql`CREATE INDEX IF NOT EXISTS deployment_connection_producers ON deployment_connections(producerId, active)`;
     yield* sql`CREATE TABLE IF NOT EXISTS deployment_removals (
       deploymentId TEXT PRIMARY KEY NOT NULL, finished INTEGER NOT NULL DEFAULT 0
+    ) STRICT`;
+    yield* sql`CREATE TABLE IF NOT EXISTS deployment_publications (
+      deploymentId TEXT PRIMARY KEY NOT NULL REFERENCES deployments(deploymentId)
     ) STRICT`;
     const readComposition = Effect.fnUntraced(function* (deploymentId: string) {
       const [row] =
@@ -481,6 +490,20 @@ export const openDeploymentStore = (path: string) =>
         )(rows);
         return decoded.map(normalizeDeployment);
       }),
+      publications: Effect.gen(function* () {
+        const rows =
+          yield* sql`SELECT deploymentId FROM deployment_publications ORDER BY deploymentId`;
+        return yield* Schema.decodeUnknownEffect(
+          Schema.Array(Schema.Struct({ deploymentId: Schema.String }))
+        )(rows);
+      }),
+      publish: (deploymentId) =>
+        sql`INSERT INTO deployment_publications (deploymentId) VALUES (${deploymentId})
+          ON CONFLICT(deploymentId) DO NOTHING`.pipe(Effect.asVoid),
+      unpublish: (deploymentId) =>
+        sql`DELETE FROM deployment_publications WHERE deploymentId = ${deploymentId}`.pipe(
+          Effect.asVoid
+        ),
       removeService: (serviceId) =>
         sql.withTransaction(
           Effect.gen(function* () {

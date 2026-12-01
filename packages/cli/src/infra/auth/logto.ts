@@ -1,8 +1,9 @@
 import LogtoClient, { UserScope } from "@logto/node";
 
 import { Storage } from "../storage";
+import { authConfiguration, authStatePath } from "./configuration";
 
-const logtoPath = (key: string) => `logto/${key}`;
+const logtoPath = (key: string) => authStatePath(`logto/${key}`);
 
 const storage = {
   getItem: async (key: string): Promise<string | null> => {
@@ -24,10 +25,11 @@ const storage = {
 };
 
 export function createLogtoClient(onNavigate?: (url: string) => void) {
+  const { appId, endpoint, resources } = authConfiguration();
   return new LogtoClient(
     {
-      appId: "ihq9chjvnkq0x81qeoi4m",
-      endpoint: "https://auth.devver.app/",
+      appId,
+      endpoint,
       scopes: [
         UserScope.Organizations,
         UserScope.Email,
@@ -36,7 +38,7 @@ export function createLogtoClient(onNavigate?: (url: string) => void) {
         UserScope.Roles,
         UserScope.CustomData,
       ],
-      resources: ["http://localhost:9999"],
+      resources,
     },
     {
       navigate: (url) => {

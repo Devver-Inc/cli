@@ -29,6 +29,8 @@ import {
 import { deploymentHandlers, instanceHandlers } from "./handlers";
 import { loadInstance } from "./identity";
 import { tracingLayer } from "./tracing";
+import { machineTunnelLayer } from "./tunnel-machine";
+import { publicationsLayer } from "./tunnel-server";
 
 const childProcesses = NodeChildProcessSpawner.layer.pipe(
   Layer.provide(NodeFileSystem.layer),
@@ -120,7 +122,9 @@ const serveOnListener = (name: string) =>
     const deploymentStack = deploymentsLayer.pipe(
       Layer.provideMerge(deploymentCreateLayer),
       Layer.provideMerge(workflow),
+      Layer.provideMerge(publicationsLayer),
       Layer.provideMerge(instanceServices),
+      Layer.provideMerge(machineTunnelLayer),
       Layer.provideMerge(transports)
     );
     const handler = yield* HttpRouter.toHttpEffect(
