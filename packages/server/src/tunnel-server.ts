@@ -1,7 +1,6 @@
 import type {
   OpenTunnelConnection,
   OpenTunnelEffectClient,
-  OpenTunnelRoutes,
   OpenTunnelStorageError,
 } from "@opentunnel/client/effect";
 import {
@@ -19,6 +18,8 @@ import {
   Layer,
   Option,
   Ref,
+  Result,
+  Schema,
   Scope as ScopeModule,
   Semaphore,
 } from "effect";
@@ -34,11 +35,14 @@ import {
   MachineTunnel,
   TUNNEL_PROFILE,
   TunnelEnrollmentBusy,
+  TunnelOwnerMismatch,
 } from "./tunnel-machine";
 import type {
   MachineTunnelService,
+  OwnerBinding,
   TunnelIdentityUnusable,
 } from "./tunnel-machine";
+import { ShareOrigin, shareOriginLayer } from "./tunnel-origin";
 import { machineTunnelStorage } from "./tunnel-storage";
 
 export interface PublicationsService {
@@ -74,9 +78,6 @@ export interface PublicationsHost {
 
 export interface TunnelConnection {
   readonly hostname: string;
-  readonly setRoutes: (
-    routes: OpenTunnelRoutes
-  ) => Effect.Effect<void, PublishFailure>;
   readonly closed: Effect.Effect<void, PublishFailure>;
   readonly close: Effect.Effect<void>;
 }
@@ -88,15 +89,17 @@ export type EnrollmentFailure =
 
 export interface TunnelBridge {
   readonly connect: (
-    routes: OpenTunnelRoutes
+    routeName: string,
+    target: string
   ) => Effect.Effect<
     TunnelConnection,
     OpenTunnelClientError | OpenTunnelStorageError,
     ScopeModule.Scope
   >;
   readonly createWithShareToken: (
-    shareToken: string
-  ) => Effect.Effect<void, EnrollmentFailure>;
+    shareToken: string,
+    owner: OwnerBinding
+  ) => Effect.Effect<void, EnrollmentFailure | TunnelOwnerMismatch>;
 }
 
 export type PublishFailureReason =
@@ -104,14 +107,14 @@ export type PublishFailureReason =
   | "identity-unusable"
   | "enrollment-blocked"
   | "tunnel-unavailable"
-  | "route-rejected";
+  | "route-rejected"
+  | "owner-mismatch";
 
 export class PublishFailure extends Data.TaggedError("PublishFailure")<{
   readonly reason: PublishFailureReason;
   readonly message: string;
 }> {}
 
-const SHARE_API = "https://share.dev.devver.app";
 const RECONNECT_DELAY = Duration.seconds(30);
 const CONNECT_TIMEOUT = Duration.seconds(20);
 
@@ -146,15 +149,27 @@ const mapMachineFailure = (
     ? enrollmentBlocked()
     : identityUnusable();
 
-const mapEnrollmentFailure = (error: EnrollmentFailure): PublishFailure =>
-  error instanceof OpenTunnelClientError
-    ? refused(error)
-    : mapMachineFailure(error);
+const ownerMismatch = () =>
+  new PublishFailure({
+    reason: "owner-mismatch",
+    message:
+      "This machine's shared tunnel belongs to another account. Remove the machine tunnel state to enroll a new tunnel, or publish with the original account.",
+  });
+
+const mapEnrollmentFailure = (
+  error: EnrollmentFailure | TunnelOwnerMismatch
+): PublishFailure => {
+  if (error instanceof TunnelOwnerMismatch) {
+    return ownerMismatch();
+  }
+  if (error instanceof OpenTunnelClientError) {
+    return refused(error);
+  }
+  return mapMachineFailure(error);
+};
 
 const toConnection = (connection: OpenTunnelConnection): TunnelConnection => ({
   hostname: connection.tunnel.hostname,
-  setRoutes: (routes) =>
-    connection.setRoutes(routes).pipe(Effect.mapError(refused)),
   closed: connection.closed.pipe(Effect.mapError(refused)),
   close: Effect.asVoid(connection.close),
 });
@@ -172,13 +187,22 @@ const refusalStatusOf = (error: OpenTunnelClientError): number | undefined =>
 
 const enrollWithShareToken = (
   machine: MachineTunnelService,
-  shareToken: string
-): Effect.Effect<void, EnrollmentFailure> =>
+  api: string,
+  shareToken: string,
+  owner: OwnerBinding
+): Effect.Effect<void, EnrollmentFailure | TunnelOwnerMismatch> =>
   machine.withClaim(
     Effect.gen(function* () {
       const state = yield* machine.read;
       if (state.identity !== undefined) {
-        return yield* Effect.void;
+        return yield* machine.bindOwner(owner);
+      }
+      const bound = yield* Effect.result(machine.bindOwner(owner));
+      if (Result.isFailure(bound)) {
+        return yield* new TunnelOwnerMismatch({
+          message:
+            "This machine's shared tunnel belongs to another account. Remove the machine tunnel state to enroll a new tunnel, or publish with the original account.",
+        });
       }
       yield* machine.settleMarker;
       yield* machine.beginCreate;
@@ -188,7 +212,7 @@ const enrollWithShareToken = (
             Effect.map(
               Layer.build(
                 OpenTunnelClient.layer({
-                  api: SHARE_API,
+                  api,
                   authToken: shareToken,
                   storage: machineTunnelStorage(machine),
                 })
@@ -222,41 +246,61 @@ const enrollWithShareToken = (
 export const machineTunnelBridge = (input: {
   readonly client: OpenTunnelEffectClient;
   readonly machine: MachineTunnelService;
+  readonly api: string;
 }): TunnelBridge => ({
-  connect: (routes) =>
+  connect: (name, target) =>
     Effect.map(
       input.client.tunnel.connect({
         profile: TUNNEL_PROFILE,
-        routes,
+        routes: { [name]: target },
         onRouteConflict: "retry",
       }),
       toConnection
     ),
-  createWithShareToken: (shareToken) =>
-    enrollWithShareToken(input.machine, shareToken),
+  createWithShareToken: (shareToken, owner) =>
+    enrollWithShareToken(input.machine, input.api, shareToken, owner),
 });
 
+const TokenClaims = Schema.Struct({
+  iss: Schema.String,
+  sub: Schema.String,
+});
+
+export const tokenOwner = (token: string): OwnerBinding => {
+  const [header, payload] = token.split(".");
+  if (header === undefined || payload === undefined) {
+    return { issuer: "", subject: "", api: "" };
+  }
+  try {
+    const claims: unknown = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf-8")
+    );
+    const decoded = Schema.decodeUnknownSync(TokenClaims)(claims);
+    return { issuer: decoded.iss, subject: decoded.sub, api: "" };
+  } catch {
+    return { issuer: "", subject: "", api: "" };
+  }
+};
+
 const machineClientLayer = Layer.unwrap(
-  Effect.map(MachineTunnel, (machine) =>
-    OpenTunnelClient.layer({
-      api: SHARE_API,
-      storage: machineTunnelStorage(machine),
-    })
+  Effect.all([MachineTunnel, ShareOrigin]).pipe(
+    Effect.map(([machine, origin]) =>
+      OpenTunnelClient.layer({
+        api: origin.api,
+        storage: machineTunnelStorage(machine),
+      })
+    )
   )
 );
 
 interface PublicationsState {
   readonly gateway: Awaited<ReturnType<typeof openPublicIngress>> | undefined;
-  readonly connection: TunnelConnection | undefined;
-  readonly published: ReadonlyMap<string, string>;
-  readonly withdrawn: ReadonlySet<string>;
+  readonly routes: ReadonlyMap<string, TunnelConnection>;
 }
 
 const emptyPublicationsState: PublicationsState = {
   gateway: undefined,
-  connection: undefined,
-  published: new Map(),
-  withdrawn: new Set(),
+  routes: new Map(),
 };
 
 export const openPublications = (input: {
@@ -264,122 +308,96 @@ export const openPublications = (input: {
   readonly host: PublicationsHost;
   readonly machine: MachineTunnelService;
   readonly bridge: TunnelBridge;
+  readonly owner: (shareToken: string) => OwnerBinding;
 }): Effect.Effect<PublicationsService, never, ScopeModule.Scope> =>
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const stateRef = yield* Ref.make(emptyPublicationsState);
     const guard = yield* Semaphore.make(1);
-    const connectHere = (routes: OpenTunnelRoutes) =>
-      Effect.provideService(
-        input.bridge.connect(routes),
-        ScopeModule.Scope,
-        scope
-      );
-
-    const setGateway = (gateway: PublicationsState["gateway"]) =>
-      Ref.update(stateRef, (state) => ({ ...state, gateway }));
-    const setConnection = (connection: TunnelConnection | undefined) =>
-      Ref.update(stateRef, (state) => ({ ...state, connection }));
-    const withdraw = (deploymentId: string) =>
-      Ref.update(stateRef, (state) => ({
-        ...state,
-        published: new Map(
-          [...state.published].filter(([id]) => id !== deploymentId)
-        ),
-        withdrawn: new Set([...state.withdrawn, deploymentId]),
-      }));
+    let cursor = 0;
 
     const ensureIngress = Effect.gen(function* () {
-      const state = yield* Ref.get(stateRef);
-      if (state.gateway !== undefined) {
-        return state.gateway;
+      const current = yield* Ref.get(stateRef);
+      if (current.gateway !== undefined) {
+        return current.gateway;
       }
       const gateway = yield* Effect.promise(async () => openPublicIngress());
-      yield* setGateway(gateway);
+      yield* Ref.update(stateRef, (state) => ({ ...state, gateway }));
       return gateway;
     });
 
-    const synchronize = Effect.gen(function* () {
-      const state = yield* Ref.get(stateRef);
-      if (state.published.size === 0) {
-        if (state.connection === undefined) {
-          return;
-        }
-        yield* setConnection(undefined);
-        yield* Effect.ignore(state.connection.close);
-        return;
+    const connectRoute = Effect.fnUntraced(function* (deploymentId: string) {
+      const registered = yield* Ref.get(stateRef);
+      const existing = registered.routes.get(deploymentId);
+      if (existing !== undefined) {
+        return existing;
       }
+      const name = routeName(deploymentId);
       const gateway = yield* ensureIngress;
-      const routes = Object.fromEntries(
-        [...state.published.keys()].map((deploymentId) => [
-          routeName(deploymentId),
-          gateway.target,
-        ])
+      const fiber = yield* Effect.forkIn(scope)(
+        Effect.timeout(
+          Effect.provideService(
+            input.bridge.connect(name, gateway.target),
+            ScopeModule.Scope,
+            scope
+          ),
+          CONNECT_TIMEOUT
+        )
       );
-      if (state.connection === undefined) {
-        const fiber = yield* Effect.forkIn(scope)(
-          Effect.timeout(connectHere(routes), CONNECT_TIMEOUT)
-        );
-        yield* setConnection(yield* Fiber.join(fiber));
-        return;
-      }
-      yield* state.connection.setRoutes(routes);
+      const connection = yield* Fiber.join(fiber);
+      const attached = yield* Ref.get(stateRef);
+      attached.gateway?.add(
+        routeTarget(deploymentRoute(connection.hostname, deploymentId)),
+        input.host.url(deploymentId)
+      );
+      yield* Ref.update(stateRef, (state) => ({
+        ...state,
+        routes: new Map([...state.routes, [deploymentId, connection]]),
+      }));
+      return connection;
     });
 
-    const detachIngress = (url: string | undefined) =>
-      url === undefined || url === ""
-        ? Effect.void
-        : Effect.gen(function* () {
-            const state = yield* Ref.get(stateRef);
-            state.gateway?.remove(routeTarget(url));
-          });
-
-    const revoke = (deploymentId: string) =>
+    const detachRoute = (deploymentId: string) =>
       Effect.gen(function* () {
-        const url = (yield* Ref.get(stateRef)).published.get(deploymentId);
-        yield* withdraw(deploymentId);
-        yield* detachIngress(url);
+        const current = yield* Ref.get(stateRef);
+        const connection = current.routes.get(deploymentId);
+        if (connection === undefined) {
+          return;
+        }
+        yield* Ref.update(stateRef, (state) => {
+          const routes = new Map(state.routes);
+          routes.delete(deploymentId);
+          return { ...state, routes };
+        });
+        const url = deploymentRoute(connection.hostname, deploymentId);
+        current.gateway?.remove(routeTarget(url));
+        yield* Effect.ignore(connection.close);
       });
 
     const attach = (deploymentId: string) =>
       Effect.gen(function* () {
-        yield* Ref.update(stateRef, (state) => ({
-          ...state,
-          published: new Map([
-            ...state.published,
-            [deploymentId, state.published.get(deploymentId) ?? ""],
-          ]),
-        }));
-        yield* synchronize;
-        const { connection } = yield* Ref.get(stateRef);
-        if (connection === undefined) {
-          return yield* refused();
-        }
+        const connection = yield* connectRoute(deploymentId);
         const url = deploymentRoute(connection.hostname, deploymentId);
-        const gateway = yield* ensureIngress;
-        gateway.add(routeTarget(url), input.host.url(deploymentId));
-        yield* Ref.update(stateRef, (state) => ({
-          ...state,
-          published: new Map([...state.published, [deploymentId, url]]),
-        }));
         yield* input.store.publish(deploymentId);
         return url;
       }).pipe(
-        Effect.catchCause((cause) =>
+        Effect.catch((error) =>
           Effect.gen(function* () {
-            yield* revoke(deploymentId);
-            yield* Effect.ignore(input.store.unpublish(deploymentId));
-            yield* Effect.ignore(synchronize);
-            const error = Option.getOrUndefined(Cause.findErrorOption(cause));
-            if (error instanceof PublishFailure) {
-              return yield* error;
+            yield* detachRoute(deploymentId);
+            if (error instanceof Cause.TimeoutError) {
+              return yield* new PublishFailure({
+                reason: "tunnel-unavailable",
+                message:
+                  "The tunnel did not admit the route within 20 seconds; retry when the network is reachable",
+              });
             }
-            return yield* error instanceof OpenTunnelClientError
-              ? refused(error)
-              : new PublishFailure({
-                  reason: "tunnel-unavailable",
-                  message: "The deployment could not be published",
-                });
+            if (error instanceof OpenTunnelClientError) {
+              return yield* refused(error);
+            }
+            return yield* new PublishFailure({
+              reason: "tunnel-unavailable",
+              message: "The deployment could not be published",
+            });
           })
         )
       );
@@ -406,18 +424,39 @@ export const openPublications = (input: {
             input.machine.read,
             mapMachineFailure
           );
-          if (state.identity === undefined && shareToken === undefined) {
-            return yield* new PublishFailure({
-              reason: "route-rejected",
-              message:
-                "Publishing needs a tunnel enrollment: log in with 'devver auth login' and publish again",
-            });
-          }
-          if (state.identity === undefined && shareToken !== undefined) {
+          if (state.identity === undefined) {
+            if (shareToken === undefined) {
+              return yield* new PublishFailure({
+                reason: "route-rejected",
+                message:
+                  "Publishing needs a tunnel enrollment: log in with 'devver auth login' and publish again",
+              });
+            }
             yield* Effect.mapError(
-              input.bridge.createWithShareToken(shareToken),
+              input.bridge.createWithShareToken(
+                shareToken,
+                input.owner(shareToken)
+              ),
               mapEnrollmentFailure
             );
+          } else if (shareToken !== undefined) {
+            const current = input.owner(shareToken);
+            if (state.owner === undefined) {
+              if (current.issuer !== "" && current.subject !== "") {
+                yield* Effect.mapError(
+                  input.machine.bindOwner(current),
+                  (error) =>
+                    error instanceof TunnelOwnerMismatch
+                      ? ownerMismatch()
+                      : identityUnusable()
+                );
+              }
+            } else if (
+              state.owner.issuer !== current.issuer ||
+              state.owner.subject !== current.subject
+            ) {
+              return yield* ownerMismatch();
+            }
           }
           return yield* attach(deploymentId);
         })
@@ -426,40 +465,59 @@ export const openPublications = (input: {
     const unpublish = (deploymentId: string) =>
       guard.withPermits(1)(
         Effect.gen(function* () {
-          yield* revoke(deploymentId);
+          yield* detachRoute(deploymentId);
           yield* input.store.unpublish(deploymentId);
-          yield* Effect.ignore(synchronize);
         })
       );
 
     const restore = Effect.gen(function* () {
       const saved = yield* Effect.orElseSucceed(input.store.saved, () => []);
       for (const { deploymentId } of saved) {
-        if ((yield* Ref.get(stateRef)).withdrawn.has(deploymentId)) {
-          continue;
-        }
         const deployment = yield* Effect.orElseSucceed(
           input.store.read(deploymentId),
           () => undefined
         );
-        if (deployment?.status === "ready") {
-          yield* Effect.ignore(publish(deploymentId));
+        if (deployment?.status !== "ready") {
+          continue;
         }
+        yield* Effect.ignore(guard.withPermits(1)(attach(deploymentId)));
       }
     });
 
     const monitor = Effect.forever(
       Effect.gen(function* () {
+        yield* Effect.sleep(RECONNECT_DELAY);
+        const intent = yield* guard.withPermits(1)(
+          Effect.gen(function* () {
+            const saved = yield* Effect.orElseSucceed(
+              input.store.saved,
+              () => []
+            );
+            const { routes } = yield* Ref.get(stateRef);
+            return saved
+              .map((row) => row.deploymentId)
+              .find((deploymentId) => !routes.has(deploymentId));
+          })
+        );
+        if (intent !== undefined) {
+          const deployment = yield* Effect.orElseSucceed(
+            input.store.read(intent),
+            () => undefined
+          );
+          if (deployment?.status === "ready") {
+            yield* Effect.ignore(guard.withPermits(1)(attach(intent)));
+          }
+        }
         const watched = yield* guard.withPermits(1)(
           Effect.gen(function* () {
             const state = yield* Ref.get(stateRef);
-            if (state.connection !== undefined) {
-              return state.connection;
+            const names = [...state.routes.keys()];
+            const name = names[cursor % names.length];
+            if (name === undefined) {
+              return undefined;
             }
-            if (state.published.size > 0) {
-              yield* Effect.ignore(synchronize);
-            }
-            return undefined;
+            cursor += 1;
+            return state.routes.get(name);
           })
         );
         if (watched !== undefined) {
@@ -467,15 +525,13 @@ export const openPublications = (input: {
           yield* guard.withPermits(1)(
             Effect.gen(function* () {
               const latest = yield* Ref.get(stateRef);
-              if (latest.connection !== watched) {
+              const owned = [...latest.routes.entries()].find(
+                ([, connection]) => connection === watched
+              );
+              if (owned === undefined || !Exit.isFailure(exit)) {
                 return;
               }
-              if (Exit.isFailure(exit)) {
-                yield* setConnection(undefined);
-                if (latest.published.size > 0) {
-                  yield* Effect.ignore(synchronize);
-                }
-              }
+              yield* detachRoute(owned[0]);
             })
           );
         }
@@ -485,7 +541,10 @@ export const openPublications = (input: {
 
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
-        const { gateway } = yield* Ref.get(stateRef);
+        const { gateway, routes } = yield* Ref.get(stateRef);
+        for (const connection of routes.values()) {
+          yield* Effect.ignore(connection.close);
+        }
         if (gateway !== undefined) {
           yield* Effect.ignore(Effect.promise(async () => gateway.close()));
         }
@@ -495,14 +554,17 @@ export const openPublications = (input: {
     yield* Effect.forkIn(scope)(Effect.ignore(restore));
 
     return {
-      publicUrl: (deploymentId) =>
-        Ref.getUnsafe(stateRef).published.get(deploymentId),
+      publicUrl: (deploymentId) => {
+        const connection = Ref.getUnsafe(stateRef).routes.get(deploymentId);
+        return connection === undefined
+          ? undefined
+          : deploymentRoute(connection.hostname, deploymentId);
+      },
       publish,
       unpublish,
       restore,
     } satisfies PublicationsService;
   });
-
 export const Publications = Context.Service<PublicationsService>(
   "devver/server/Publications"
 );
@@ -514,6 +576,7 @@ export const publicationsLayer = Layer.effect(
     const store = yield* DeploymentStore;
     const host = yield* DeploymentHost;
     const client = yield* OpenTunnelClient;
+    const origin = yield* ShareOrigin;
     return yield* openPublications({
       store: {
         read: (deploymentId) =>
@@ -526,7 +589,8 @@ export const publicationsLayer = Layer.effect(
       },
       host,
       machine,
-      bridge: machineTunnelBridge({ client, machine }),
+      bridge: machineTunnelBridge({ client, machine, api: origin.api }),
+      owner: tokenOwner,
     });
   })
-).pipe(Layer.provide(machineClientLayer));
+).pipe(Layer.provide(machineClientLayer), Layer.provide(shareOriginLayer));

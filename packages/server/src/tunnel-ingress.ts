@@ -2,6 +2,7 @@ import { createServer, request as httpRequest } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect } from "node:net";
+import { Transform } from "node:stream";
 import type { Duplex } from "node:stream";
 
 const isTcpAddress = (
@@ -35,6 +36,78 @@ const carriesDomainAttribute = (cookie: string): boolean =>
         attribute.slice(0, separator).trim().toLowerCase() === "domain"
       );
     });
+
+const findHeaderEnd = (buffer: Buffer): number | undefined => {
+  const crlf = buffer.indexOf("\r\n\r\n");
+  const lf = buffer.indexOf("\n\n");
+  if (crlf === -1) {
+    return lf === -1 ? undefined : lf + 2;
+  }
+  if (lf === -1 || crlf < lf) {
+    return crlf + 4;
+  }
+  return lf + 2;
+};
+
+const stripDomainCookies = (headerBlock: Buffer): Buffer => {
+  const text = headerBlock.toString("latin1");
+  const lineSeparator = text.includes("\r\n") ? "\r\n" : "\n";
+  const kept: string[] = [];
+  for (const line of text.split(lineSeparator)) {
+    const colon = line.indexOf(":");
+    if (
+      colon > 0 &&
+      line.slice(0, colon).trim().toLowerCase() === "set-cookie" &&
+      carriesDomainAttribute(line.slice(colon + 1))
+    ) {
+      continue;
+    }
+    kept.push(line);
+  }
+  return Buffer.from(kept.join(lineSeparator), "latin1");
+};
+
+const upgradeFilter = () => {
+  let pending = Buffer.alloc(0);
+  let stripped = false;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      if (stripped) {
+        callback(null, chunk);
+        return;
+      }
+      pending = Buffer.concat([pending, chunk]);
+      const end = findHeaderEnd(pending);
+      if (end === undefined) {
+        if (pending.length > 64 * 1024) {
+          callback(new Error("Upgrade response header block exceeded 64 KiB"));
+          return;
+        }
+        callback();
+        return;
+      }
+      stripped = true;
+      callback(
+        null,
+        Buffer.concat([
+          stripDomainCookies(pending.subarray(0, end)),
+          pending.subarray(end),
+        ])
+      );
+    },
+  });
+};
+
+const upgradeRequest = (incoming: IncomingMessage, host: string) => {
+  let headers = "";
+  for (let index = 0; index < incoming.rawHeaders.length; index += 2) {
+    const name = incoming.rawHeaders[index] ?? "";
+    const value =
+      name.toLowerCase() === "host" ? host : incoming.rawHeaders[index + 1];
+    headers += `${name}: ${value}\r\n`;
+  }
+  return `${incoming.method} ${incoming.url} HTTP/1.1\r\n${headers}\r\n`;
+};
 
 interface App {
   readonly url: URL;
@@ -112,15 +185,6 @@ export async function openPublicIngress() {
       app.disconnect.delete(disconnect);
       target.destroy();
     });
-    let headers = "";
-    for (let index = 0; index < incoming.rawHeaders.length; index += 2) {
-      const name = incoming.rawHeaders[index] ?? "";
-      const value =
-        name.toLowerCase() === "host"
-          ? app.url.host
-          : incoming.rawHeaders[index + 1];
-      headers += `${name}: ${value}\r\n`;
-    }
     sockets.add(target);
     target.on("close", () => {
       sockets.delete(target);
@@ -129,13 +193,13 @@ export async function openPublicIngress() {
     });
     target.on("error", disconnect);
     target.on("connect", () => {
-      target.write(
-        `${incoming.method} ${incoming.url} HTTP/1.1\r\n${headers}\r\n`
-      );
+      target.write(upgradeRequest(incoming, app.url.host));
       if (head.length > 0) {
         target.write(head);
       }
-      target.pipe(socket);
+      const filtered = upgradeFilter();
+      target.pipe(filtered);
+      filtered.pipe(socket);
       socket.pipe(target);
     });
   });

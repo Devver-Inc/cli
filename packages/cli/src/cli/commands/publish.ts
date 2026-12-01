@@ -47,7 +47,9 @@ export const publish = Command.make(
             "No deployment id given and no ready deployment exists on the attached server",
         });
       }
-      const shareToken = yield* Effect.promise(getShareAccessToken);
+      const shareToken = yield* Effect.tryPromise(async () =>
+        getShareAccessToken()
+      ).pipe(Effect.orElseSucceed(() => null));
       const result = yield* withLocalApi(
         target,
         publishLocalDeployment(id, shareToken ?? undefined)

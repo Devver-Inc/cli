@@ -40,6 +40,13 @@ const OwnerRow = Schema.Struct({
   ),
 });
 
+const OwnerBindingRow = Schema.Struct({
+  issuer: Schema.String.check(Schema.isNonEmpty()),
+  subject: Schema.String.check(Schema.isNonEmpty()),
+  api: Schema.String.check(Schema.isNonEmpty()),
+  recordedAt: Schema.DateFromString,
+});
+
 const MarkerRow = Schema.Struct({
   state: Schema.Literals(["absent", "creating"]),
   createdAt: Schema.NullOr(Schema.DateFromString),
@@ -47,13 +54,26 @@ const MarkerRow = Schema.Struct({
 
 export const TUNNEL_PROFILE = "devver";
 
+export interface OwnerBinding {
+  readonly issuer: string;
+  readonly subject: string;
+  readonly api: string;
+}
+
 export interface MachineTunnelState {
   readonly identity: typeof IdentityRow.Type | undefined;
   readonly pending: typeof PendingRow.Type | undefined;
+  readonly owner: typeof OwnerBindingRow.Type | undefined;
 }
 
 export class TunnelIdentityUnusable extends Data.TaggedError(
   "TunnelIdentityUnusable"
+)<{
+  message: string;
+}> {}
+
+export class TunnelOwnerMismatch extends Data.TaggedError(
+  "TunnelOwnerMismatch"
 )<{
   message: string;
 }> {}
@@ -70,6 +90,9 @@ export interface MachineTunnelService {
     effect: Effect.Effect<A, E>
   ) => Effect.Effect<A, TunnelIdentityUnusable | TunnelEnrollmentBusy | E>;
   readonly read: Effect.Effect<MachineTunnelState, TunnelIdentityUnusable>;
+  readonly bindOwner: (
+    owner: OwnerBinding
+  ) => Effect.Effect<void, TunnelIdentityUnusable | TunnelOwnerMismatch>;
   readonly saveIdentity: (
     identity: OpenTunnelIdentity
   ) => Effect.Effect<void, TunnelIdentityUnusable>;
@@ -191,6 +214,14 @@ export const openMachineTunnel = (path: string) =>
       marker_at TEXT
     ) STRICT`.pipe(Effect.mapError(() => unusable()));
 
+    yield* sql`CREATE TABLE IF NOT EXISTS tunnel_owner (
+      key INTEGER PRIMARY KEY NOT NULL,
+      issuer TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      api TEXT NOT NULL,
+      recorded_at TEXT NOT NULL
+    ) STRICT`.pipe(Effect.mapError(() => unusable()));
+
     const claimOwner = Effect.fnUntraced(function* () {
       const token = randomUUID();
       const { blocked } = yield* sql
@@ -243,12 +274,14 @@ export const openMachineTunnel = (path: string) =>
       });
 
     const read = Effect.gen(function* () {
-      const [identityRows, pendingRows] = yield* Effect.all([
+      const [identityRows, pendingRows, ownerRows] = yield* Effect.all([
         sql`SELECT id, hostname, token, private_key AS "privateKey", certificate, chain, certificate_expiry AS "certificateExpiry" FROM tunnel_identity WHERE key = 0`,
         sql`SELECT id, hostname, token, private_key AS "privateKey", csr FROM tunnel_pending WHERE key = 0`,
+        sql`SELECT issuer, subject, api, recorded_at AS "recordedAt" FROM tunnel_owner WHERE key = 0`,
       ]);
       const [identityRow] = identityRows;
       const [pendingRow] = pendingRows;
+      const [ownerRow] = ownerRows;
       return {
         identity:
           identityRow === undefined
@@ -262,8 +295,49 @@ export const openMachineTunnel = (path: string) =>
             : yield* Schema.decodeUnknownEffect(PendingRow)(pendingRow).pipe(
                 Effect.mapError(() => unusable())
               ),
+        owner:
+          ownerRow === undefined
+            ? undefined
+            : yield* Schema.decodeUnknownEffect(OwnerBindingRow)(ownerRow).pipe(
+                Effect.mapError(() => unusable())
+              ),
       };
     }).pipe(Effect.mapError(() => unusable()));
+
+    const bindOwner = (owner: OwnerBinding) =>
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const [row] =
+              yield* sql`SELECT issuer, subject FROM tunnel_owner WHERE key = 0`;
+            const recorded =
+              row === undefined
+                ? undefined
+                : yield* Schema.decodeUnknownEffect(
+                    Schema.Struct({
+                      issuer: Schema.String,
+                      subject: Schema.String,
+                    })
+                  )(row).pipe(Effect.mapError(() => unusable()));
+            if (
+              recorded !== undefined &&
+              (recorded.issuer !== owner.issuer ||
+                recorded.subject !== owner.subject)
+            ) {
+              return yield* new TunnelOwnerMismatch({
+                message:
+                  "This machine's shared tunnel belongs to another account. Remove the machine tunnel state to enroll a new tunnel, or publish with the original account.",
+              });
+            }
+            return yield* sql`INSERT INTO tunnel_owner (key, issuer, subject, api, recorded_at)
+              VALUES (0, ${owner.issuer}, ${owner.subject}, ${owner.api}, ${new Date().toISOString()})
+              ON CONFLICT(key) DO UPDATE SET api = excluded.api, recorded_at = excluded.recorded_at
+              WHERE tunnel_owner.issuer = excluded.issuer AND tunnel_owner.subject = excluded.subject`.pipe(
+              Effect.asVoid
+            );
+          })
+        )
+        .pipe(Effect.mapError(() => unusable()));
 
     const saveIdentity = (identity: OpenTunnelIdentity) =>
       Effect.gen(function* () {
@@ -290,7 +364,8 @@ export const openMachineTunnel = (path: string) =>
       Effect.mapError(() => unusable())
     );
 
-    const clearIdentity = sql`DELETE FROM tunnel_identity WHERE key = 0`.pipe(
+    const clearIdentity = sql`DELETE FROM tunnel_identity WHERE key = 0;
+      DELETE FROM tunnel_owner WHERE key = 0;`.pipe(
       Effect.asVoid,
       Effect.mapError(() => unusable())
     );
@@ -350,6 +425,7 @@ export const openMachineTunnel = (path: string) =>
       path,
       withClaim,
       read,
+      bindOwner,
       saveIdentity,
       savePending,
       clearPending,
@@ -388,6 +464,7 @@ const degradedMachine = (path: string): MachineTunnelService => ({
   path,
   withClaim: () => Effect.fail(unusable()),
   read: Effect.fail(unusable()),
+  bindOwner: () => Effect.fail(unusable()),
   saveIdentity: () => Effect.fail(unusable()),
   savePending: () => Effect.fail(unusable()),
   clearPending: Effect.fail(unusable()),

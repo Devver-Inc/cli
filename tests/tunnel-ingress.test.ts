@@ -312,6 +312,70 @@ test("the ingress upgrades WebSocket connections to the registered app", async (
   }
 });
 
+test("the ingress upgrade path strips Domain cookies from the 101 response", async () => {
+  const ingress = await openIngress();
+  const sockets: Socket[] = [];
+  let responded = false;
+  const ws = createTcpServer((socket) => {
+    sockets.push(socket);
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf-8");
+      if (!buffer.includes("\r\n\r\n") || responded) {
+        return;
+      }
+      responded = true;
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nSet-Cookie: broad=value; Path=/; Domain=devver.app\r\nSet-Cookie: host-only=value; Path=/\r\n\r\n"
+      );
+      socket.write("frame-one");
+    });
+  });
+  try {
+    await new Promise<void>((resolve) => {
+      ws.listen(0, "127.0.0.1", resolve);
+    });
+    const address = ws.address();
+    if (!isTcpAddress(address)) {
+      throw new Error("WebSocket app did not bind");
+    }
+    ingress.add("cookie-ws.public.dev.devver.app", appUrl(address.port));
+
+    const raw = await new Promise<string>((resolve, reject) => {
+      const client = connect(Number(ingress.target.split(":")[1]), "127.0.0.1");
+      let buffer = "";
+      client.on("connect", () => {
+        client.write(
+          `GET /chat HTTP/1.1\r\nHost: cookie-ws.public.dev.devver.app\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`
+        );
+      });
+      client.on("data", (chunk) => {
+        buffer += chunk.toString("utf-8");
+        if (buffer.includes("frame-one")) {
+          resolve(buffer);
+          client.end();
+        }
+      });
+      client.on("error", reject);
+    });
+    expect(raw).toContain("HTTP/1.1 101");
+    expect(raw).not.toContain("Domain=devver.app");
+    expect(raw).not.toContain("broad=value");
+    expect(raw).toContain("Set-Cookie: host-only=value; Path=/");
+    expect(raw).toContain("frame-one");
+  } finally {
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    await new Promise<void>((resolve) => {
+      ws.close(() => {
+        resolve();
+      });
+    });
+    await ingress.close();
+  }
+});
+
 test("the ingress binds an ephemeral loopback port", async () => {
   const gateway = await openPublicIngress();
   try {

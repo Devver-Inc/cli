@@ -6,10 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { OpenTunnelClientError } from "@opentunnel/client/effect";
-import type {
-  OpenTunnelRoute,
-  OpenTunnelRoutes,
-} from "@opentunnel/client/effect";
 import { Effect, Exit, Scope as ScopeModule } from "effect";
 
 import { openDeploymentStore } from "../packages/server/deployments";
@@ -34,17 +30,6 @@ const routeName = (deploymentId: string) =>
 
 const publicHostFor = (deploymentId: string) =>
   `${routeName(deploymentId)}.identity.example.com`;
-
-const isPlainTarget = (value: string | OpenTunnelRoute): value is string =>
-  typeof value === "string";
-
-const firstTarget = (routes: OpenTunnelRoutes) => {
-  const [value] = Object.values(routes);
-  if (value === undefined) {
-    return "";
-  }
-  return isPlainTarget(value) ? value : value.target;
-};
 
 const get = async (target: string, host: string) =>
   await new Promise<number>((resolve, reject) => {
@@ -101,7 +86,9 @@ const readyMachine = (path: string): MachineTunnelService => ({
       certificateExpiry: new Date(Date.now() + 86_400_000),
     },
     pending: undefined,
+    owner: undefined,
   }),
+  bindOwner: () => Effect.void,
   saveIdentity: () => Effect.void,
   savePending: () => Effect.void,
   clearPending: Effect.void,
@@ -133,7 +120,7 @@ async function openHarness(options: {
       `http://deployment.instance.localhost:${options.appPort}/#${deploymentId}`,
   };
   const bridge: TunnelBridge = {
-    connect: (routes) =>
+    connect: (name, target) =>
       Effect.gen(function* () {
         if (options.state.failConnect) {
           return yield* new OpenTunnelClientError({
@@ -143,22 +130,10 @@ async function openHarness(options: {
         }
         options.state.connects += 1;
 
-        options.state.target = firstTarget(routes);
-        options.state.routes = Object.keys(routes);
+        options.state.target = target;
+        options.state.routes = [...options.state.routes, name];
         const connection: TunnelConnection = {
           hostname: "identity.example.com",
-          setRoutes: (next) =>
-            options.state.failRoutes
-              ? Effect.fail(
-                  new PublishFailure({
-                    reason: "route-rejected",
-                    message: "Fixture route update failure",
-                  })
-                )
-              : Effect.sync(() => {
-                  options.state.target = firstTarget(next);
-                  options.state.routes = Object.keys(next);
-                }),
           closed: Effect.never,
           close: Effect.sync(() => {
             options.state.closes += 1;
@@ -174,6 +149,7 @@ async function openHarness(options: {
       host,
       machine: options.machine,
       bridge,
+      owner: () => ({ issuer: "", subject: "", api: "" }),
     }).pipe(Effect.provideService(ScopeModule.Scope, options.scope))
   );
   return {
@@ -198,7 +174,6 @@ async function openHarness(options: {
     appPort: options.appPort,
   };
 }
-
 async function fixture(): Promise<Fixture & PublicationsHarness> {
   const directory = await mkdtemp(join(tmpdir(), "devver-publications-"));
   const scope = await Effect.runPromise(ScopeModule.make());
@@ -297,7 +272,7 @@ const rejectedPublish = async (promise: Promise<string>) => {
   return undefined;
 };
 
-test("a failed publication never admits traffic and rolls back durable intent", async () => {
+test("a failed route admission never admits traffic and records no intent", async () => {
   const opened = await fixture();
   try {
     opened.state.failConnect = true;
@@ -310,17 +285,17 @@ test("a failed publication never admits traffic and rolls back durable intent", 
   }
 });
 
-test("a failed route admission on an established connection revokes the new route", async () => {
+test("a failed second publish keeps the first publication served and saved", async () => {
   const opened = await fixture();
   try {
     const firstUrl = await opened.publish(first);
-    opened.state.failRoutes = true;
+    opened.state.failConnect = true;
     const outcome = await rejectedPublish(opened.publish(second));
     expect(outcome).toBeInstanceOf(PublishFailure);
     expect(opened.publicUrl(second)).toBeUndefined();
     expect(await opened.saved()).toEqual([first]);
     expect(await get(opened.state.target, publicHostFor(first))).toBe(200);
-    opened.state.failRoutes = false;
+    opened.state.failConnect = false;
     const secondUrl = await opened.publish(second);
     expect(secondUrl).toContain(`d${second.replaceAll("-", "")}.`);
     expect(await get(opened.state.target, publicHostFor(first))).toBe(200);
@@ -331,13 +306,13 @@ test("a failed route admission on an established connection revokes the new rout
   }
 });
 
-test("one connection serves multiple publications and unpublish revokes only its route", async () => {
+test("each route opens its own bridge and unpublish revokes only its route", async () => {
   const opened = await fixture();
   try {
     const firstUrl = await opened.publish(first);
     const secondUrl = await opened.publish(second);
     expect(firstUrl).not.toBe(secondUrl);
-    expect(opened.state.connects).toBe(1);
+    expect(opened.state.connects).toBe(2);
     expect(opened.state.routes).toEqual([routeName(first), routeName(second)]);
     expect(await get(opened.state.target, publicHostFor(first))).toBe(200);
     expect(await get(opened.state.target, publicHostFor(second))).toBe(200);
@@ -368,7 +343,7 @@ test("restart restores only saved publications and reconnects once", async () =>
   }
 });
 
-test("a refused connect records no publication and revokes partial state", async () => {
+test("a refused connect records no publication", async () => {
   const opened = await fixture();
   try {
     opened.state.failConnect = true;
