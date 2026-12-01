@@ -104,7 +104,7 @@ export function suggestedLocalConfig(
   if (packageManager === undefined || project.stack.framework === null) {
     throw new InitAbortError({
       message:
-        "Devver couldn't derive a complete process recipe from this project. Add a reviewed .devver.yaml manually. No config was written.",
+        "Devver couldn't determine how to run this project. Create .devver.yaml manually. No config was written.",
     });
   }
   return {
@@ -114,17 +114,9 @@ export function suggestedLocalConfig(
   };
 }
 
-export function writeConfigFile(
-  config: LocalConfigFile | ProjectDetection,
-  root?: string
-): void {
-  const targetDir = root ?? cwd();
-  const configPath = path.join(targetDir, ".devver.yaml");
-
-  if (fs.existsSync(configPath)) {
-    readConfigFile(targetDir);
-    return;
-  }
+export function serializeConfigFile(
+  config: LocalConfigFile | ProjectDetection
+): string {
   const localConfig =
     "projects" in config ? suggestedLocalConfig(config) : config;
   if ("process" in localConfig && localConfig.process !== undefined) {
@@ -149,7 +141,21 @@ export function writeConfigFile(
       message: "Invalid local deployment configuration. No config was written.",
     });
   }
-  fs.writeFileSync(configPath, dump(localConfig, { noRefs: true }), {
+  return dump(localConfig, { noRefs: true });
+}
+
+export function writeConfigFile(
+  config: LocalConfigFile | ProjectDetection,
+  root?: string
+): void {
+  const targetDir = root ?? cwd();
+  const configPath = path.join(targetDir, ".devver.yaml");
+
+  if (fs.existsSync(configPath)) {
+    readConfigFile(targetDir);
+    return;
+  }
+  fs.writeFileSync(configPath, serializeConfigFile(config), {
     flag: "wx",
   });
   console.log(`\nConfig written to ${configPath}`);

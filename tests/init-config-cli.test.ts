@@ -4,11 +4,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 const cli = join(
   import.meta.dir,
@@ -81,7 +83,7 @@ test("init and cloud deploy reject unsupported or missing configs without writin
     const cloudInit = await run("init");
     expect(cloudInit.status).not.toBe(0);
     expect(cloudInit.output).toContain(
-      "Cloud config generation requires a reviewed deployment recipe"
+      "Devver can't generate cloud configuration yet. Create .devver.yaml manually."
     );
     expect(existsSync(join(project, ".devver.yaml"))).toBe(false);
     expect(readFileSync(configPath, "utf-8")).toBe('{"cloud-target":true}');
@@ -119,7 +121,7 @@ test("init and cloud deploy reject unsupported or missing configs without writin
     expect(unsupported.status).not.toBe(0);
     expect(unsupported.output).toContain(".: vite (vite)");
     expect(unsupported.output).toContain(
-      "Devver couldn't derive a complete process recipe from this project."
+      "Devver couldn't determine how to run this project."
     );
     expect(unsupported.output).not.toContain("UnknownError");
     expect(unsupported.output).not.toContain("at writeConfigFile");
@@ -158,3 +160,87 @@ test("init and cloud deploy reject unsupported or missing configs without writin
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test.each(["Yes", "No"])(
+  "init previews the edited config before confirmation: %s",
+  async (answer) => {
+    const root = realpathSync(
+      mkdtempSync(join(tmpdir(), "devver-init-preview-"))
+    );
+    const project = join(root, "apps", "nestjs");
+    const configDir = join(root, "devver", "config");
+    const destination = join(project, ".devver.yaml");
+    let output = "";
+    let enteredRun = false;
+    let confirmed = false;
+    let existedBeforeConfirmation = false;
+    const expected = "process:\n  run: npm run start:dev\n";
+    mkdirSync(project, { recursive: true });
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(join(configDir, "cli"), JSON.stringify(localTarget));
+    writeFileSync(
+      join(project, "package.json"),
+      JSON.stringify({
+        dependencies: { "@nestjs/core": "1" },
+        scripts: { "start:dev": "nest start --watch" },
+        packageManager: "npm@10.0.0",
+      })
+    );
+    const child = Bun.spawn(["bun", "run", cli, "init"], {
+      cwd: project,
+      env: {
+        ...process.env,
+        XDG_DATA_HOME: root,
+        XDG_CONFIG_HOME: root,
+        XDG_CACHE_HOME: root,
+        XDG_STATE_HOME: root,
+        NO_COLOR: "1",
+      },
+      terminal: {
+        cols: 160,
+        rows: 40,
+        data(terminal, data) {
+          output += stripVTControlCharacters(Buffer.from(data).toString());
+          if (!enteredRun && output.includes("Run command")) {
+            enteredRun = true;
+            terminal.write("npm run start:dev\r");
+          }
+          if (!confirmed && output.includes("Create .devver.yaml?")) {
+            existedBeforeConfirmation = existsSync(destination);
+            confirmed = true;
+            terminal.write(answer === "Yes" ? "\r" : "\u001B[B\r");
+          }
+        },
+      },
+    });
+    try {
+      const status = await child.exited;
+      const normalized = output.replaceAll("\r\n", "\n");
+      const preview = `File to create: ${destination}`;
+      const displayedCode = normalized
+        .split("\n")
+        .filter((line) => line.startsWith("    │ "))
+        .map((line) => line.slice(6))
+        .join("\n");
+      expect(confirmed).toBe(true);
+      expect(existedBeforeConfirmation).toBe(false);
+      expect(normalized).toContain(preview);
+      expect(`${displayedCode}\n`).toBe(expected);
+      expect(normalized.indexOf(preview)).toBeLessThan(
+        normalized.indexOf("Create .devver.yaml?")
+      );
+      if (answer === "Yes") {
+        expect(status, normalized).toBe(0);
+        expect(readFileSync(destination, "utf-8")).toBe(expected);
+      } else {
+        expect(status, normalized).not.toBe(0);
+        expect(existsSync(destination)).toBe(false);
+        expect(normalized).toContain("Config creation cancelled");
+      }
+    } finally {
+      child.kill();
+      child.terminal?.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+);

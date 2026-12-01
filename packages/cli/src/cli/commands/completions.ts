@@ -12,6 +12,7 @@ import {
   planCompletionInstall,
 } from "../../infra/completion/install";
 import type { Shell } from "../../infra/completion/install";
+import { codeBlock } from "../code-block";
 import { Prompt } from "../prompts";
 
 export class CompletionScript extends Context.Service<
@@ -72,16 +73,12 @@ const install = Command.make(
           `  ${change.startup ? "Append to" : action} ${styleText("cyan", path)}`
         );
         if (change.startup) {
-          yield* Console.log(styleText("dim", "    ╭─ Shell code to append"));
-          for (const line of change.after
-            .slice((change.before ?? "").length)
-            .trim()
-            .split("\n")) {
-            yield* Console.log(
-              `    ${styleText("dim", "│")} ${styleText("cyan", line)}`
-            );
-          }
-          yield* Console.log(styleText("dim", "    ╰─"));
+          yield* Console.log(
+            codeBlock(
+              "Shell code to append",
+              change.after.slice((change.before ?? "").length).trim()
+            )
+          );
         }
         yield* Console.log("");
       }
