@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Schema } from "effect";
 
 import pkg from "../package.json" with { type: "json" };
+import { idToken } from "./jwt";
 
 const PublishPayload = Schema.Struct({
   shareToken: Schema.optional(Schema.String),
@@ -206,6 +207,82 @@ test("publish reports enrollment refusal with a login hint", async () => {
     const publish = await ws.run(["publish", DEPLOYMENT_ID]);
     expect(publish.status).not.toBe(0);
     expect(publish.output).toContain("devver auth login");
+  } finally {
+    await new Promise<void>((resolve) => {
+      control.close(() => {
+        resolve();
+      });
+    });
+    rmSync(ws.root, { recursive: true, force: true });
+  }
+});
+
+test("a signed-in publish survives an unusable token refresh", async () => {
+  const ws = workspace();
+  let shareToken: string | undefined;
+  const control = createServer((request, response) => {
+    if (request.url === "/api/v1/identity") {
+      response.setHeader("content-type", "application/json");
+      response.end(
+        JSON.stringify({
+          instanceId: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+          name: "publish-cli-test",
+          serverVersion: pkg.version,
+          controlProtocolVersion: 1,
+        })
+      );
+      return;
+    }
+    if (
+      request.method === "POST" &&
+      request.url === `/api/v1/deployments/${DEPLOYMENT_ID}/public`
+    ) {
+      let data = "";
+      request.on("data", (chunk: Buffer) => {
+        data += chunk.toString("utf-8");
+      });
+      request.on("end", () => {
+        const { shareToken: received } = decodePublishPayload(
+          JSON.parse(data || "{}")
+        );
+        shareToken = received;
+        response.setHeader("content-type", "application/json");
+        response.end(
+          JSON.stringify({
+            url: "https://d11111111111142222144444555555555.share.dev.devver.app",
+          })
+        );
+      });
+      return;
+    }
+    response.writeHead(405);
+    response.end();
+  });
+  try {
+    await new Promise<void>((resolve) => {
+      control.listen(0, "127.0.0.1", resolve);
+    });
+    const address = control.address();
+    if (!isTcpAddress(address)) {
+      throw new Error("Control server did not bind");
+    }
+    const attach = await ws.run([
+      "attach",
+      `http://127.0.0.1:${address.port}/api/v1`,
+    ]);
+    expect(attach.status, attach.output).toBe(0);
+
+    const logto = join(ws.root, "devver", "logto");
+    mkdirSync(logto, { recursive: true });
+    writeFileSync(
+      join(logto, "idToken"),
+      idToken({ organizations: ["org-1"] })
+    );
+
+    const publish = await ws.run(["publish", DEPLOYMENT_ID]);
+    expect(publish.status, publish.output).toBe(0);
+    expect(publish.output).toContain("Public URL:");
+    expect(shareToken).toBeUndefined();
   } finally {
     await new Promise<void>((resolve) => {
       control.close(() => {
