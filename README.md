@@ -115,7 +115,18 @@ Standalone binaries are available from [GitHub Releases](https://github.com/Devv
 
 Homebrew installs Bash, Zsh and Fish completions with the stable CLI. Your shell must load Homebrew's completion directory; see [Homebrew's shell completion setup](https://docs.brew.sh/Shell-Completion) if completions do not appear after restarting the shell.
 
-For npm or standalone installs, opt in for your shell (these commands never contact a server):
+For npm or standalone installs, let Devver set up your shell. The command detects `$SHELL`, previews the files and exact startup lines it will add, and asks before writing:
+
+```sh
+devver completions install
+devver completions install --shell zsh --dry-run
+```
+
+Use `--shell bash`, `--shell zsh` or `--shell fish` to override detection. `--yes` applies the preview without prompting for automation; without it, non-interactive runs make no changes. Repeating the command updates the script without duplicating startup lines. Open a new shell afterwards, and rerun after upgrading Devver.
+
+Zsh uses `${ZDOTDIR:-$HOME}/.zshrc`, initializes completion only if needed, and sources the script from `${XDG_DATA_HOME:-$HOME/.local/share}/devver/completions/`. Bash sources its script from the same directory through `.bashrc` and the first existing login profile (`.bash_profile`, `.bash_login`, `.profile`, or a new `.bash_profile`). Fish loads `${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions/devver.fish` automatically and needs no startup-file edit. npm install never edits shell config.
+
+To manage the files yourself, `--completions` still prints to stdout. These commands never contact a server:
 
 ```sh
 # Bash: requires bash-completion to be configured to load this directory
