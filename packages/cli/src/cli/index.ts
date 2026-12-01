@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Console, Effect, Runtime } from "effect";
+import { Console, Effect, Option, Runtime } from "effect";
 import { CliConfig, Command, GlobalFlag } from "effect/cli";
 
 import pkg from "../../../../package.json" with { type: "json" };
@@ -8,6 +8,7 @@ import { versionLine } from "../infra/version";
 import { attach } from "./commands/attach";
 import { auth } from "./commands/auth";
 import { cloud } from "./commands/cloud";
+import { completionsCommand, CompletionScript } from "./commands/completions";
 import { config } from "./commands/config";
 import { deploy } from "./commands/deploy";
 import { detach } from "./commands/detach";
@@ -43,6 +44,7 @@ const subcommands = [
   attach,
   auth,
   cloud,
+  completionsCommand,
   config,
   deploy,
   detach,
@@ -87,6 +89,41 @@ const isConsoleMember = (
   property: PropertyKey
 ): property is keyof Console.Console => property in target;
 
+const completionScript = CompletionScript.of({
+  generate: (shell) =>
+    Effect.gen(function* () {
+      const original = yield* Console.Console;
+      let script = "";
+      yield* GlobalFlag.Completions.run(Option.some(shell), {
+        command: cli,
+        commandPath: ["devver"],
+        version: versionLine(pkg.version),
+        builtIns: GlobalFlag.BuiltIns,
+      }).pipe(
+        Effect.provideService(
+          Console.Console,
+          new Proxy(original, {
+            get(target, property) {
+              if (property === "log") {
+                return (...messages: readonly unknown[]) => {
+                  for (const message of messages) {
+                    if (isCompletionScript(message)) {
+                      script += message;
+                    }
+                  }
+                };
+              }
+              return isConsoleMember(target, property)
+                ? target[property]
+                : undefined;
+            },
+          })
+        )
+      );
+      return `${extendCompletions(script, shell)}\n`;
+    }),
+});
+
 declare const DEVVER_STANDALONE_ENTRY: boolean;
 if (
   import.meta.main ||
@@ -102,7 +139,9 @@ if (
     const completion =
       args.find((arg) => arg.startsWith("--completions="))?.split("=")[1] ??
       (args[0] === "--completions" ? args[1] : undefined);
-    const program = Command.run(cli, { version: versionLine(pkg.version) });
+    const program = Command.run(cli, {
+      version: versionLine(pkg.version),
+    }).pipe(Effect.provideService(CompletionScript, completionScript));
     const withCompletions =
       completion === undefined
         ? program
@@ -136,6 +175,7 @@ if (
       withCompletions.pipe(
         Effect.tapErrorTag("DeployAbortError", printExpected),
         Effect.tapErrorTag("InitAbortError", printExpected),
+        Effect.tapErrorTag("CompletionInstallError", printExpected),
         Effect.tapErrorTag("ServerCreateError", printExpected),
         Effect.tapErrorTag("ServerLifecycleError", printExpected),
         Effect.tapErrorTag("UpdateError", printExpected),
