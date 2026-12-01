@@ -1,14 +1,18 @@
+import { resolve } from "node:path";
+
 import { Cause, Console, Effect } from "effect";
 import { Command } from "effect/cli";
 
 import {
   InitAbortError,
   readConfigFile,
+  serializeConfigFile,
   suggestedLocalConfig,
   writeConfigFile,
 } from "../../infra/config";
 import { readConfig } from "../../infra/config/api";
 import { detectProject } from "../../infra/config/detect";
+import { codeBlock } from "../code-block";
 import { Prompt } from "../prompts";
 
 export const init = Command.make("init", {}, () =>
@@ -30,8 +34,8 @@ export const init = Command.make("init", {}, () =>
       return yield* new InitAbortError({
         message:
           target["cloud-target"] === true
-            ? "Cloud config generation requires a reviewed deployment recipe. Add a verified .devver.yaml manually; no config was written."
-            : "No target selected. Run 'devver attach <url>' for a local server or 'devver cloud', then run 'devver init' again. No config was written.",
+            ? "Devver can't generate cloud configuration yet. Create .devver.yaml manually. No config was written."
+            : "No target selected. Run 'devver attach <url>' to select a local server, then run 'devver init' again. No config was written.",
       });
     }
     const suggested = yield* Effect.try({
@@ -53,8 +57,19 @@ export const init = Command.make("init", {}, () =>
           message: "A run command is required. No config was written.",
         });
       }
+      const config = { process: { run } };
+      const preview = yield* Effect.try({
+        try: () => serializeConfigFile(config),
+        catch: (error) =>
+          error instanceof InitAbortError
+            ? error
+            : new Cause.UnknownError(error),
+      });
+      yield* Console.log(`\nFile to create: ${resolve(".devver.yaml")}\n`);
+      yield* Console.log(codeBlock(".devver.yaml", preview));
+      yield* Console.log("");
       const confirmed = yield* Prompt.select({
-        message: "Write this reviewed process recipe?",
+        message: "Create .devver.yaml?",
         options: Prompt.Questions.YNOpts,
       });
       if (confirmed !== "Yes") {
@@ -65,7 +80,7 @@ export const init = Command.make("init", {}, () =>
       }
       yield* Effect.try({
         try: () => {
-          writeConfigFile({ process: { run } });
+          writeConfigFile(config);
         },
         catch: (error) =>
           error instanceof InitAbortError
