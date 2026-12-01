@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -163,7 +164,9 @@ test("init and cloud deploy reject unsupported or missing configs without writin
 test.each(["Yes", "No"])(
   "init previews the edited config before confirmation: %s",
   async (answer) => {
-    const root = mkdtempSync(join(tmpdir(), "devver-init-preview-"));
+    const root = realpathSync(
+      mkdtempSync(join(tmpdir(), "devver-init-preview-"))
+    );
     const project = join(root, "apps", "nestjs");
     const configDir = join(root, "devver", "config");
     const destination = join(project, ".devver.yaml");
