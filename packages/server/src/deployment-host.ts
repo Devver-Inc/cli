@@ -136,14 +136,19 @@ export async function openDeploymentHost(options: {
     });
     writtenProxyPort = proxyPort;
   };
+  let manifestWrites: Promise<void> = Promise.resolve();
   const writeManifest = async (proxyPort = manifestProxyPort) => {
-    const text = manifestText({ daemons, instanceDirectory, proxyPort });
-    if (proxyPort !== 0) {
-      await writeProxySettings(proxyPort);
-    }
-    const staged = `${manifest}.staging`;
-    await writeFile(staged, text, { mode: PRIVATE_FILE });
-    await rename(staged, manifest);
+    const write = manifestWrites.then(async () => {
+      const text = manifestText({ daemons, instanceDirectory, proxyPort });
+      if (proxyPort !== 0) {
+        await writeProxySettings(proxyPort);
+      }
+      const staged = `${manifest}.staging`;
+      await writeFile(staged, text, { mode: PRIVATE_FILE });
+      await rename(staged, manifest);
+    });
+    manifestWrites = write.catch(() => undefined);
+    return write;
   };
   await writeManifest();
 
