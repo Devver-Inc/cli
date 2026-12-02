@@ -28,6 +28,7 @@ import {
 } from "./deployment/create";
 import { deploymentHandlers, instanceHandlers } from "./handlers";
 import { loadInstance } from "./identity";
+import { tracingLayer } from "./tracing";
 
 const childProcesses = NodeChildProcessSpawner.layer.pipe(
   Layer.provide(NodeFileSystem.layer),
@@ -181,5 +182,10 @@ if (
     console.log(url);
     return yield* Effect.never;
   });
-  NodeRuntime.runMain(Effect.scoped(main));
+  NodeRuntime.runMain(
+    Effect.scoped(main).pipe(
+      // @effect-diagnostics-next-line strictEffectProvide:off
+      Effect.provide(tracingLayer("devver-server"))
+    )
+  );
 }
