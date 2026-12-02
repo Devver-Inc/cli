@@ -53,7 +53,7 @@ export const deploymentCreate = Workflow.make("StaticDeploymentCreate", {
 
 const WorkflowRuntime = (
   journalPath: string
-): Layer.Layer<WorkflowEngine, ConfigError> =>
+): Layer.Layer<WorkflowEngine, ConfigError | DeploymentStartupError> =>
   ClusterWorkflowEngine.layer.pipe(
     Layer.provide(
       SingleRunner.layer({
@@ -68,7 +68,17 @@ const WorkflowRuntime = (
         filename: journalPath,
         disableWAL: true,
         busyTimeout: 0,
-      })
+      }).pipe(
+        Layer.catchTag("SqlError", () =>
+          Layer.effectContext(
+            Effect.fail(
+              new DeploymentStartupError({
+                message: "The durable deployment journal could not be opened",
+              })
+            )
+          )
+        )
+      )
     ),
     Layer.provide(NodeCrypto.layer),
     Layer.provide(FetchHttpClient.layer)

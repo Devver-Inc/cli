@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import type { SqlClient } from "effect/sql";
+import type { SqlError } from "effect/sql/SqlError";
 
 declare const DEVVER_NODE_SQLITE: boolean;
 const useNodeSqlite =
@@ -16,11 +17,14 @@ export interface SqliteJournalOptions {
 
 export const sqliteClientLayer = (
   options: SqliteJournalOptions
-): Layer.Layer<SqlClient.SqlClient> =>
+): Layer.Layer<SqlClient.SqlClient, SqlError> =>
   Layer.unwrap(
-    Effect.promise(async () =>
-      useNodeSqlite
-        ? (await import("@effect/sql-sqlite-node/SqliteClient")).layer(options)
-        : (await import("@effect/sql-sqlite-bun/SqliteClient")).layer(options)
+    Effect.promise(
+      async (): Promise<Layer.Layer<SqlClient.SqlClient, SqlError>> =>
+        useNodeSqlite
+          ? (await import("@effect/sql-sqlite-node/SqliteClient")).layer(
+              options
+            )
+          : (await import("@effect/sql-sqlite-bun/SqliteClient")).layer(options)
     )
   );
