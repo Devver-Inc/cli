@@ -74,7 +74,7 @@ import type { Locale } from '../i18n';
 </svelte:head>
 
 <div class="layout">
-	<DocsTree {locale} active={$active} example={$example} />
+	<DocsTree {locale} active={$active} example={$example} onSearch={() => search.open()} />
 	<main>
 		{#each sections as doc (doc.id)}
 			<section id={doc.id} aria-label={doc.title}>
@@ -96,20 +96,23 @@ import type { Locale } from '../i18n';
 
 <style>
 	.layout {
+		max-width: 960px;
+		margin: auto;
 		display: grid;
-		grid-template-columns: 240px minmax(0, 850px);
-		gap: clamp(28px, 4vw, 64px);
-		padding: 40px clamp(32px, 4vw, 85px) 90px;
+		grid-template-columns: 188px minmax(0, 660px);
+		gap: 48px;
+		padding: 58px 32px 90px;
 	}
 	main {
 		min-width: 0;
 	}
 	section {
-		scroll-margin-top: 40px;
-		padding: 0 0 32px;
+		scroll-margin-top: 32px;
+		padding: 0 0 48px;
 	}
 	section + section {
-		padding-top: 20px;
+		padding-top: 30px;
+		border-top: 1px solid var(--rule);
 	}
 	footer {
 		color: var(--dim);
@@ -119,10 +122,7 @@ import type { Locale } from '../i18n';
 	@media (max-width: 800px) {
 		.layout {
 			display: block;
-			padding: 25px 24px 90px;
-		}
-		section {
-			padding-bottom: 32px;
+			padding: 28px 22px 70px;
 		}
 	}
 </style>

@@ -51,17 +51,17 @@
 	.code-block {
 		position: relative;
 		margin: 16px 0;
-		border: 1px solid #343a35;
-		border-radius: 12px;
-		background: #171917;
+		border: 1px solid #2d3035;
+		border-radius: 10px;
+		background: #15171a;
 	}
 	pre {
 		overflow-x: auto;
 		margin: 0;
-		padding: 14px 0;
+		padding: 44px 0 14px;
 		color: var(--text);
 		font:
-			14px/1.9 ui-monospace,
+			13px/1.9 ui-monospace,
 			SFMono-Regular,
 			Menlo,
 			Consolas,
@@ -75,7 +75,7 @@
 		display: inline-block;
 		width: 28px;
 		margin-right: 12px;
-		color: #5d665e;
+		color: #8a8d96;
 		text-align: right;
 		user-select: none;
 	}
@@ -91,14 +91,9 @@
 		border: 0;
 		border-radius: 6px;
 		background: none;
-		color: var(--dim);
+		color: #a1a3ac;
 		cursor: pointer;
-		opacity: 0;
-		transition: opacity 150ms ease-out, color 150ms ease;
-	}
-	.code-block:hover .copy,
-	.copy:focus-visible {
-		opacity: 1;
+		transition: color 150ms ease;
 	}
 	.copy:hover {
 		color: var(--text);
@@ -119,11 +114,6 @@
 		overflow: hidden;
 		clip-path: inset(50%);
 		white-space: nowrap;
-	}
-	@media (pointer: coarse) {
-		.copy {
-			opacity: 1;
-		}
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.copy {

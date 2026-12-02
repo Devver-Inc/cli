@@ -45,14 +45,14 @@ import type { Locale } from '../i18n';
 </dialog>
 
 <style>
-	dialog { background: var(--bg); color: var(--text); border: 1px solid #667870; padding: 0; width: min(500px, calc(100vw - 32px)); margin: 15vh auto auto; }
-	dialog::backdrop { background: #151b1ddd; }
-	.search-row { display: flex; align-items: center; gap: 15px; padding: 13px 17px; border-bottom: 1px solid #56615d; color: var(--mint); }
+	dialog { background: var(--bg); color: var(--text); border: 1px solid #42454d; border-radius: 10px; padding: 0; width: min(500px, calc(100vw - 32px)); margin: 15vh auto auto; }
+	dialog::backdrop { background: #08090bd9; }
+	.search-row { display: flex; align-items: center; gap: 15px; padding: 13px 17px; border-bottom: 1px solid var(--rule); color: var(--dim); }
 	input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 15px; }
 	input::placeholder { color: var(--dim); }
 	small { color: var(--dim); }
 	.results { padding: 7px; max-height: 50vh; overflow: auto; }
 	.result { width: 100%; display: flex; justify-content: space-between; gap: 12px; color: var(--muted); text-align: left; background: none; border: 0; padding: 10px; font: inherit; font-size: 14px; cursor: pointer; }
-	.result:hover, .result:focus-visible { color: var(--text); background: #35413e; }
+	.result:hover, .result:focus-visible { color: var(--text); background: #272a30; }
 	.empty { color: var(--dim); padding: 12px; }
 </style>
