@@ -26,9 +26,6 @@ export const merge = Command.make(
           message: "Attach a local server before merging deployments",
         });
       }
-      yield* Console.log(
-        "  ⚠ Local deployments are not sandboxed: deployed code runs with your own user's access."
-      );
       const result = yield* withLocalApi(
         target,
         mergeLocalDeployments(first, second)

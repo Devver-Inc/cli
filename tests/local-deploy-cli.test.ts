@@ -210,7 +210,9 @@ test("deploy serves the committed HEAD of an attached local target at a loopback
     const deployed = await ws.run(["deploy", "--verbose"], source.directory);
     expect(deployed.status, deployed.output).toBe(0);
     expect(deployed.output).toContain(source.commit);
-    expect(deployed.output.toLowerCase()).toContain("not sandboxed");
+    expect(deployed.output.toLowerCase()).not.toContain("not sandboxed");
+    expect(deployed.output).not.toContain("Deploying · local");
+    expect(deployed.output).not.toContain("\u001B[2K");
     const match = APP_URL.exec(deployed.output);
     expect(match?.groups?.url, deployed.output).toBeDefined();
     const { url, id, project, port } = match?.groups ?? {};

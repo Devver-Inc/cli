@@ -258,7 +258,7 @@ test("a killed static deploy resumes to ready and same-commit deployments stay d
         "--verbose",
       ]);
       expect(second.output).toContain(source.commit);
-      expect(second.output).toContain("not sandboxed");
+      expect(second.output).not.toContain("not sandboxed");
       const secondMatch = APP_URL.exec(second.output)?.groups?.url;
       expect(secondMatch, second.output).toBeDefined();
       expect(second.status, second.output).toBe(0);
