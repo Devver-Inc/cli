@@ -89,7 +89,7 @@ for (const shell of ["bash", "zsh", "fish"] as const) {
             "bash",
             [
               flags,
-              `COMP_WORDS=(devver dep); COMP_CWORD=1; COMP_LINE="devver dep"; COMP_POINT=10; _devver; printf "%s\\n" "\${COMPREPLY[@]}"`,
+              `COMP_WORDS=(devver dep); COMP_CWORD=1; COMP_LINE="devver dep"; COMP_POINT=10; _devver devver dep devver; printf "%s\\n" "\${COMPREPLY[@]}"`,
             ],
             { env, encoding: "utf-8" }
           );
@@ -163,7 +163,7 @@ for (const shell of ["bash", "zsh", "fish"] as const) {
         "bash",
         [
           "-c",
-          'source /dev/stdin; COMP_WORDS=(devver dep); COMP_CWORD=1; COMP_LINE="devver dep"; COMP_POINT=10; _devver; declare -p COMPREPLY',
+          'source /dev/stdin; COMP_WORDS=(devver dep); COMP_CWORD=1; COMP_LINE="devver dep"; COMP_POINT=10; _devver devver dep devver; declare -p COMPREPLY',
         ],
         { input: script, encoding: "utf-8" }
       );

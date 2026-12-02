@@ -12,6 +12,7 @@ const config: Bun.BuildConfig = {
   define: {
     ...buildDefines("standalone"),
     DEVVER_STANDALONE_ENTRY: "true",
+    "process.env.OPENTUI_LIBC": JSON.stringify("glibc"),
   },
 };
 const result = await Bun.build(config);
