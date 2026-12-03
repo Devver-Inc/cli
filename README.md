@@ -84,6 +84,8 @@ devver deploy              # prints the deployment URL
 
 Send the cloud URL to teammates or use it in your agent-assisted review workflow. Cloud deployment needs an account, project, and an existing, reviewed `.devver.yaml`. `devver init` does not generate cloud configuration. Service composition is local-only; `--open` currently works only for local deployments.
 
+Set `DEVVER_AUTH_ENDPOINT` to override the Logto base URL for authentication. An unset or empty value uses `https://auth.devver.app/`. This does not change the cloud API URL or Logto application ID; the authentication service must accept the CLI's application ID and `http://localhost:9999/callback` redirect URI.
+
 ## Cloud or local
 
 |  | Local | Cloud |
