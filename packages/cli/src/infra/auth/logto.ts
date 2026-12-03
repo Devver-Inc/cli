@@ -24,10 +24,14 @@ const storage = {
 };
 
 export function createLogtoClient(onNavigate?: (url: string) => void) {
+  const endpoint = process.env.DEVVER_AUTH_ENDPOINT;
   return new LogtoClient(
     {
       appId: "ihq9chjvnkq0x81qeoi4m",
-      endpoint: "https://auth.devver.app/",
+      endpoint:
+        endpoint === undefined || endpoint === ""
+          ? "https://auth.devver.app/"
+          : endpoint,
       scopes: [
         UserScope.Organizations,
         UserScope.Email,
