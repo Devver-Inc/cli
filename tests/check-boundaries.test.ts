@@ -89,8 +89,8 @@ test("checks imports, test fixtures and cycles rather than silently scanning zer
       expect(errors).toContain(
         "tests/caller.ts imports unexported workspace module @test/foo/extra"
       );
-      expect(errors).toContain(
-        "Import cycle: packages/foo/index.ts -> packages/foo/src/value.ts -> packages/foo/index.ts"
+      expect(errors).toMatch(
+        /^Import cycle: packages\/foo\/(?:index\.ts -> packages\/foo\/src\/value\.ts -> packages\/foo\/index\.ts|src\/value\.ts -> packages\/foo\/index\.ts -> packages\/foo\/src\/value\.ts)$/mu
       );
       expect(errors).toMatch(
         /Import cycle: scripts\/(?:a\.ts -> scripts\/b\.ts -> scripts\/a\.ts|b\.ts -> scripts\/a\.ts -> scripts\/b\.ts)/u
