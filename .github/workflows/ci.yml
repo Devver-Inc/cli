@@ -36,6 +36,15 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.0.0
+
+      - name: Install documentation dependencies
+        run: |
+          pnpm --dir packages/docs install --frozen-lockfile
+          pnpm --dir packages/docs exec svelte-kit sync
+
       - run: bun run check:version
 
       - name: Check formatting and lint
@@ -91,6 +100,16 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.0.0
+
+      - name: Check and build documentation
+        run: |
+          pnpm --dir packages/docs install --frozen-lockfile
+          pnpm --dir packages/docs check
+          pnpm --dir packages/docs build
 
       - name: Validate PR changesets
         if: ${{ github.event_name == 'pull_request' && !(github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/v')) }}

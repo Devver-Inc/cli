@@ -13,8 +13,6 @@ const cli = join(
   "index.ts"
 );
 
-// Windows keeps instance state in the real %LOCALAPPDATA% and cannot be
-// isolated through XDG overrides.
 const runs = process.platform === "darwin" || process.platform === "linux";
 
 test.if(runs)(

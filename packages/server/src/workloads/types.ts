@@ -1,16 +1,11 @@
-export interface DaemonSpec {
-  readonly command: readonly string[];
-  readonly dir: string;
+import type { DaemonSlot } from "../deployment-host";
+
+export interface WorkloadTarget extends DaemonSlot {
+  readonly worktree: string;
+  readonly root?: string | undefined;
+  readonly buildEnv?: Readonly<Record<string, string>> | undefined;
+  readonly runtimeEnv?: Readonly<Record<string, string>> | undefined;
+  readonly fnoxConfigDirectory?: string | undefined;
 }
 
-/**
- * One workload kind: how a committed worktree becomes a daemon.
- *
- * `resolve` proves the worktree is deployable as this kind and fails with a
- * config-stage-safe message: prose only, no paths, no URLs, no secrets. It
- * reads only committed content under the worktree.
- */
-export interface WorkloadKind {
-  readonly name: string;
-  readonly resolve: (worktree: string) => Promise<DaemonSpec>;
-}
+export type { DaemonSlot, DaemonSpec } from "../deployment-host";

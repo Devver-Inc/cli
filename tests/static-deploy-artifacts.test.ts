@@ -265,6 +265,18 @@ async function isolatedRouting(
   expect((await response(`${first.url}assets/app.css`)).text).toBe(
     "body{color:red}"
   );
+  expect(await response(`${first.url}dashboard/settings`)).toEqual({
+    status: 200,
+    text: "<h1>revision A</h1>",
+  });
+  expect(await response(`${first.url}dashboard/settings?tab=1`)).toEqual({
+    status: 200,
+    text: "<h1>revision A</h1>",
+  });
+  expect((await response(`${first.url}assets/app.css?v=2`)).text).toBe(
+    "body{color:red}"
+  );
+  expect((await response(`${first.url}assets/missing.css`)).status).toBe(404);
   expect(
     (await response(`${controlUrl.slice(0, -7)}/index.html`)).status
   ).not.toBe(200);
@@ -289,6 +301,26 @@ async function isolatedRouting(
   }
   await refuses(`http://${nonLoopback.address}:${first.port}/`);
   await refuses(`http://${nonLoopback.address}:${controlPort}/api/v1/identity`);
+}
+
+function generatedConfig(instance: string, app: App) {
+  const config = join(instance, "daemons", app.id, "ferron.kdl");
+  expect(statSync(config).mode % 0o1000).toBe(0o600);
+  const text = readFileSync(config, "utf-8");
+  const listening = /^\*:(?<port>\d+) \{$/mu.exec(text)?.groups?.port;
+  const supervised = new RegExp(
+    String.raw`\[daemons\."${app.id}"\][^[]*port = \{ expect = \[(?<port>\d+)\], bump = false \}`,
+    "u"
+  ).exec(readFileSync(join(instance, "pitchfork.toml"), "utf-8"))?.groups?.port;
+  expect(listening).toBe(supervised);
+  expect(Number(listening)).toBeGreaterThan(0);
+  expect(listening).not.toBe(app.port);
+  expect(text).toContain('listen_ip "127.0.0.1"');
+  expect(text).toContain("default_http_port #null");
+  expect(text).toContain("default_https_port #null");
+  expect(text).toContain(
+    'rewrite "^/([^?#]*/)*[^./?#]*(?:[?#].*)?$" "/" file=#false directory=#false last=#true'
+  );
 }
 
 async function failedDeployments(
@@ -318,7 +350,7 @@ async function failedDeployments(
   if (onWindows) {
     git(site, "add", "-A");
   } else {
-    symlinkSync("../../outside", join(site, "assets", "outside.css"));
+    symlinkSync("../outside", join(site, "assets", "outside.css"));
     git(site, "add", "-A");
     git(site, "commit", "-q", "-m", "escaping asset symlink");
     const escapedAsset = ws.cli(site, "deploy");
@@ -330,7 +362,25 @@ async function failedDeployments(
   git(site, "add", "-A");
   git(site, "commit", "-q", "-m", "valid static site after rejected config");
   if (!onWindows) {
-    const websitino = join(
+    const unsafe = join(site, "{env:HOME}");
+    mkdirSync(unsafe);
+    writeFileSync(join(unsafe, "index.html"), "<h1>unsafe path</h1>");
+    writeFileSync(
+      join(site, ".devver.yaml"),
+      "static:\n  directory: '{env:HOME}'\n"
+    );
+    git(site, "add", ".");
+    git(site, "commit", "-q", "-m", "unsafe static directory");
+    const rejected = ws.cli(site, "deploy");
+    expect(rejected.status).not.toBe(0);
+    expect(rejected.output).toContain("config:");
+    expect(rejected.output).not.toMatch(APP_URL);
+    expect(rejected.output).not.toContain("unsafe path");
+    rmSync(join(site, ".devver.yaml"));
+    rmSync(unsafe, { recursive: true });
+    git(site, "add", "-A");
+    git(site, "commit", "-q", "-m", "valid static site after unsafe directory");
+    const ferron = join(
       dirname(instance),
       "..",
       "installations",
@@ -338,10 +388,10 @@ async function failedDeployments(
       decodeInstance(
         JSON.parse(readFileSync(join(instance, "identity.json"), "utf-8"))
       ).instanceId,
-      "websitino"
+      "ferron"
     );
-    const mode = statSync(websitino).mode % 0o1000;
-    chmodSync(websitino, 0o600);
+    const mode = statSync(ferron).mode % 0o1000;
+    chmodSync(ferron, 0o600);
     try {
       const failedTool = ws.cli(site, "deploy");
       expect(failedTool.status).not.toBe(0);
@@ -351,7 +401,7 @@ async function failedDeployments(
       expect((await response(first.url)).text).toBe("<h1>revision A</h1>");
       expect((await response(second.url)).text).toBe("<h1>revision B</h1>");
     } finally {
-      chmodSync(websitino, mode);
+      chmodSync(ferron, mode);
     }
   }
   rmSync(join(site, "index.html"));
@@ -436,13 +486,17 @@ async function restart(
   await waitFor(second.url, false);
 }
 
-function changeStoredStatus(instance: string, id: string, status: string) {
+function changeStoredStatus(
+  instance: string,
+  id: string,
+  status: string,
+  lifecycle = "workflow"
+) {
   const db = new Database(join(instance, "deployments.sqlite"));
   try {
-    db.query("UPDATE deployments SET status = ? WHERE deploymentId = ?").run(
-      status,
-      id
-    );
+    db.query(
+      "UPDATE deployments SET status = ?, lifecycle = ? WHERE deploymentId = ?"
+    ).run(status, lifecycle, id);
   } finally {
     db.close();
   }
@@ -458,7 +512,7 @@ async function degradedRestart(
   site: string,
   commit: string
 ) {
-  changeStoredStatus(instance, first.id, "preparing");
+  changeStoredStatus(instance, first.id, "preparing", "inline");
   const child = Bun.spawn(
     [...ws.serverCommand, ws.name, String(service.port)],
     { env: ws.creationEnv, stdout: "pipe", stderr: "pipe" }
@@ -662,6 +716,9 @@ async function exercise() {
       source.first,
       "<h1>revision A</h1>"
     );
+    writeFileSync(join(source.site, "intermediate.txt"), "not deployed");
+    git(source.site, "add", "intermediate.txt");
+    git(source.site, "commit", "-q", "-m", "undeployed revision");
     writeFileSync(join(source.site, "index.html"), "<h1>revision B</h1>");
     git(source.site, "add", "index.html");
     git(source.site, "commit", "-q", "-m", "revision B");
@@ -681,15 +738,21 @@ async function exercise() {
         })
       )
     )(JSON.parse(listing.text));
-    for (const { id } of [first, second]) {
-      expect(
-        deployments.find(({ deploymentId }) => deploymentId === id)
-      ).toEqual({
-        deploymentId: id,
-        parentDeploymentId: null,
-      });
-    }
+    expect(
+      deployments.find(({ deploymentId }) => deploymentId === first.id)
+    ).toEqual({
+      deploymentId: first.id,
+      parentDeploymentId: null,
+    });
+    expect(
+      deployments.find(({ deploymentId }) => deploymentId === second.id)
+    ).toEqual({
+      deploymentId: second.id,
+      parentDeploymentId: first.id,
+    });
     await isolatedRouting(first, second, controlUrl, recorded.port);
+    generatedConfig(instance, first);
+    generatedConfig(instance, second);
     await failedDeployments(
       ws,
       source.site,

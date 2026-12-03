@@ -34,6 +34,7 @@ packages/cli-*/.staging/
 
 # caches
 /.epiq/
+/.pi/messenger/
 /.playwright-mcp/
 .eslintcache
 .cache
@@ -48,3 +49,7 @@ packages/cli-*/.staging/
 plans
 data
 repos
+
+# Amp orb portals
+.amp/portals/*
+.amp/in/

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { visibleDeployments } from "../packages/cli/src/tui/deployments";
+import { visibleDeployments } from "../packages/cli/tui";
 
 const deployments = [
   {
@@ -33,5 +33,44 @@ describe("local TUI deployment visibility", () => {
 
   test("shows all server deployments outside Git", () => {
     expect(visibleDeployments(deployments, undefined)).toEqual(deployments);
+  });
+
+  test("includes the whole app across repositories without matching names or missing app IDs", () => {
+    const composed = [
+      {
+        ...deployments[0],
+        appId: "app-a",
+        appName: "shop",
+        serviceName: "frontend",
+      },
+      {
+        ...deployments[1],
+        appId: "app-a",
+        appName: "shop",
+        serviceName: "backend",
+      },
+      {
+        ...deployments[1],
+        deploymentId: "other-app",
+        appId: "app-b",
+        appName: "shop",
+      },
+      deployments[2],
+      {
+        ...deployments[0],
+        deploymentId: "legacy-checkout",
+        repositoryId: "checkout-c",
+      },
+    ];
+    expect(
+      visibleDeployments(composed, "checkout-a").map(
+        (entry) => entry.deploymentId
+      )
+    ).toEqual(["first", "second"]);
+    expect(
+      visibleDeployments(composed, "checkout-c").map(
+        (entry) => entry.deploymentId
+      )
+    ).toEqual(["legacy-checkout"]);
   });
 });
