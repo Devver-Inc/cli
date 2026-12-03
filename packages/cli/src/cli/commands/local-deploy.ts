@@ -17,8 +17,10 @@ export const localDeploy = (
   withLocalApi(
     target,
     Effect.gen(function* () {
-      const source = yield* getRepositoryRoot;
-      const commit = yield* getCurrentCommit;
+      const { source, commit } = yield* Effect.all({
+        source: getRepositoryRoot,
+        commit: getCurrentCommit,
+      }).pipe(Effect.withSpan("deploy.git"));
       if (verbose) {
         yield* Console.log(
           `\n  Deploying to ${target.name} (${target.instanceId})\n    Repository: ${source}\n    Commit: ${commit}`
@@ -32,7 +34,7 @@ export const localDeploy = (
         source,
         commit,
         service,
-      });
+      }).pipe(Effect.withSpan("deploy.api"));
       if (verbose) {
         yield* Console.log(
           `\nDeployment ready (${((performance.now() - start) / MILLISECONDS).toFixed(1)}s)`
