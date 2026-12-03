@@ -38,6 +38,7 @@ In descending order of importance
 
 ## Types and trust
 
+- `infra/auth/configuration.ts` is the source of truth for `DEVVER_LOGTO_ENDPOINT`, `DEVVER_LOGTO_APP_ID`, and `DEVVER_SHARE_API`. Keep session reads, writes, logout, and selected organization state in the same issuer/client namespace. Preserve default production session paths and resources; share access tokens do not require cloud organization membership.
 - `deployment-store.ts` owns the authoritative versioned, immutable deployment specification, persisted before workload reserve or preparation. On first apply after upgrade, adopt an existing hosted-workload output's specification without rereading committed config; keep the output copy for compatibility. Invalid or unsupported stored versions fail closed, and insert-if-absent returns the stored specification on conflict.
 - Startup must not withdraw preparing workflow deployments: their runner can already be replaying while older ready deployments are restored. Preparing legacy inline deployments still withdraw and degrade.
 - Infer internal types; use `effect/cli` typed flags/arguments and Effect Schema to decode unknown values from HTTP, YAML/JSON, files, and other external inputs.

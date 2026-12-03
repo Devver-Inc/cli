@@ -61,6 +61,7 @@ const LocalDeploymentStatuses = Schema.Array(
       ])
     ),
     url: Schema.optional(Schema.NullOr(Schema.String)),
+    publicUrl: Schema.optional(Schema.NullOr(Schema.String)),
   })
 );
 
@@ -99,6 +100,32 @@ export const listLocalServices = Effect.gen(function* () {
 const RenameResponse = Schema.Struct({ displayName: Schema.String });
 
 const RemovalResponse = Schema.Struct({ removed: DeploymentId });
+
+const PublishResponse = Schema.Struct({ url: Schema.String });
+
+const UnpublishResponse = Schema.Struct({ unpublished: Schema.Boolean });
+
+export const publishLocalDeployment = (
+  deploymentId: string,
+  shareToken?: string
+) =>
+  Effect.gen(function* () {
+    const api = yield* ApiClient;
+    return yield* api.post(
+      `/deployments/${encodeURIComponent(deploymentId)}/public`,
+      shareToken === undefined ? {} : { shareToken },
+      PublishResponse
+    );
+  });
+
+export const unpublishLocalDeployment = (deploymentId: string) =>
+  Effect.gen(function* () {
+    const api = yield* ApiClient;
+    return yield* api.delete(
+      `/deployments/${encodeURIComponent(deploymentId)}/public`,
+      UnpublishResponse
+    );
+  });
 
 export const removeLocalDeployment = (deploymentId: string) =>
   Effect.gen(function* () {

@@ -89,6 +89,10 @@ export async function create(name: string) {
       ...(process.env.PATH === undefined
         ? []
         : [`--setenv=PATH=${process.env.PATH}`]),
+      ...(process.env.DEVVER_SHARE_API === undefined ||
+      process.env.DEVVER_SHARE_API === ""
+        ? []
+        : [`--setenv=DEVVER_SHARE_API=${process.env.DEVVER_SHARE_API}`]),
       "--",
       pinned.command,
       ...pinned.args,

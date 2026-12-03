@@ -61,6 +61,7 @@ export const DeploymentStatuses = Schema.Array(
     status: Schema.Literals(["preparing", "ready", "failed", "degraded"]),
     stage: Schema.NullOr(DeployStageSchema),
     url: Schema.NullOr(Schema.String),
+    publicUrl: Schema.NullOr(Schema.String),
     appId: Schema.optional(DeploymentId),
     appName: Schema.optional(CompositionNameSchema),
     serviceId: Schema.optional(DeploymentId),
@@ -182,6 +183,27 @@ export const api = HttpApi.make("DevverControl")
           ),
           error: DeployFailure,
         })
+      )
+      .add(
+        HttpApiEndpoint.post("publish", "/deployments/:deploymentId/public", {
+          params: Schema.Struct({ deploymentId: DeploymentId }),
+          payload: Schema.Struct({
+            shareToken: Schema.optional(Schema.String),
+          }),
+          success: Schema.Struct({ url: Schema.String }),
+          error: [DeploymentNotFound, DeployFailure],
+        })
+      )
+      .add(
+        HttpApiEndpoint.delete(
+          "unpublish",
+          "/deployments/:deploymentId/public",
+          {
+            params: Schema.Struct({ deploymentId: DeploymentId }),
+            success: Schema.Struct({ unpublished: Schema.Boolean }),
+            error: [DeploymentNotFound, DeployFailure],
+          }
+        )
       )
       .add(
         HttpApiEndpoint.get("list", "/deployments", {

@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { Storage } from "../storage";
+import { authStatePath } from "./configuration";
 import { getCurrentOrganization } from "./organization";
 import { API_RESOURCE, getAccessTokenFor, getOrganizations } from "./session";
 import type { Organization } from "./session";
@@ -66,19 +67,23 @@ function decodeJwtClaims(token: string) {
 }
 
 async function getStoredOrganizationIds(): Promise<readonly string[]> {
-  if (!(await Storage.fileExists("logto/idToken"))) {
+  if (!(await Storage.fileExists(authStatePath("logto/idToken")))) {
     return [];
   }
-  const content = (await Storage.readToString("logto/idToken")).trim();
+  const content = (
+    await Storage.readToString(authStatePath("logto/idToken"))
+  ).trim();
   const claims = decodeJwtClaims(content);
   return claims.organizations ?? [];
 }
 
 async function getStoredToken(): Promise<string | null> {
-  if (!(await Storage.fileExists("logto/accessToken"))) {
+  if (!(await Storage.fileExists(authStatePath("logto/accessToken")))) {
     return null;
   }
-  const content = await Storage.readToString("logto/accessToken");
+  const content = await Storage.readToString(
+    authStatePath("logto/accessToken")
+  );
   const tokens = decodeStoredAccessTokens(content);
   const organizationIds = await getStoredOrganizationIds();
 
