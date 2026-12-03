@@ -7,13 +7,9 @@ type Target = "local" | "cloud";
 
 const logo = "[❯❯❯";
 const accents = [[0, 1], [1, 2], [2, 3], [3], [], [0]];
-export const spinnerInterval = 160;
+const spinnerInterval = 160;
 
-export const spinnerFrame = (
-  elapsed: number,
-  target: Target,
-  canColor: boolean
-) => {
+const spinnerFrame = (elapsed: number, target: Target, canColor: boolean) => {
   if (!canColor) {
     return logo;
   }

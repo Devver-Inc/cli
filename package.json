@@ -28,7 +28,6 @@
     "dev": "bun --watch run packages/cli/src/cli/index.ts",
     "dev:build": "bun build --compile --watch --outfile devver packages/cli/src/cli/index.ts",
     "cmd": "bun run packages/cli/src/cli/index.ts",
-    "demo:spinners": "bun run packages/cli/src/cli/spinner-demo.ts",
     "build": "bun run scripts/build.ts",
     "build:npm": "bun run scripts/build-npm.ts",
     "check": "ultracite check --disable-nested-config && bun run lint:boundaries && bun run typecheck",
