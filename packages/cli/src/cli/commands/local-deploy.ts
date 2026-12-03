@@ -4,8 +4,8 @@ import { createLocalDeployment } from "../../infra/api/local-deploy.requests";
 import { openBrowser } from "../../infra/auth/browser";
 import type { LocalTargetSchema } from "../../infra/config/api";
 import { withLocalApi } from "../api";
-import { withDeploySpinner } from "../deploy-spinner";
 import { getCurrentCommit, getRepositoryRoot } from "../git";
+import { withSpinner } from "../spinner";
 
 const MILLISECONDS = 1000;
 
@@ -26,14 +26,11 @@ export const localDeploy = (
         );
       }
       const start = performance.now();
-      const deployment = yield* withDeploySpinner(
-        "local",
-        createLocalDeployment({
-          source,
-          commit,
-          service,
-        })
-      );
+      const deployment = yield* createLocalDeployment({
+        source,
+        commit,
+        service,
+      }).pipe(withSpinner("Deploying", "local"));
       if (verbose) {
         yield* Console.log(
           `\nDeployment ready (${((performance.now() - start) / MILLISECONDS).toFixed(1)}s)`

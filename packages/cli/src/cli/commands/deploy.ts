@@ -17,7 +17,6 @@ import {
   linkRepoForCwd,
 } from "../../infra/state/repository";
 import { withApi } from "../api";
-import { withDeploySpinner } from "../deploy-spinner";
 import {
   checkForConflicts,
   checkForGitRepo,
@@ -27,6 +26,7 @@ import {
   pushBranch,
 } from "../git";
 import { Prompt } from "../prompts";
+import { withSpinner } from "../spinner";
 import { localDeploy } from "./local-deploy";
 
 class DeploymentError extends Data.TaggedError("DeploymentError")<{
@@ -169,22 +169,19 @@ const cloudDeploy = Effect.gen(function* () {
     // oxlint-disable-next-line typescript/consistent-return -- Declined confirmation stops before pushing the branch.
     return;
   }
-  yield* withDeploySpinner("cloud", pushBranch(pushUrl, branch));
+  yield* pushBranch(pushUrl, branch).pipe(withSpinner("Pushing", "cloud"));
   yield* Console.log(`Successfully pushed to ${repoName}`);
   const env = mergeEnv(config.env ?? {}, getDeploymentEnv(repoName));
   const dbLinks = yield* resolveDbLinks(projectId);
   const start = performance.now();
-  const result = yield* withDeploySpinner(
-    "cloud",
-    createDeployment(projectId, {
-      repo: repoName,
-      branch,
-      commit,
-      service: config.services,
-      env: Object.keys(env).length === 0 ? undefined : env,
-      dbLinks,
-    })
-  );
+  const result = yield* createDeployment(projectId, {
+    repo: repoName,
+    branch,
+    commit,
+    service: config.services,
+    env: Object.keys(env).length === 0 ? undefined : env,
+    dbLinks,
+  }).pipe(withSpinner("Deploying", "cloud"));
   yield* Console.log(
     `Deployment created successfully! (${((performance.now() - start) / 1000).toFixed(1)}s)`
   );

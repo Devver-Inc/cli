@@ -4,6 +4,7 @@ import { Argument, Command } from "effect/cli";
 import { mergeLocalDeployments } from "../../infra/api/local-deploy.requests";
 import { readConfig } from "../../infra/config/api";
 import { withLocalApi } from "../api";
+import { withSpinner } from "../spinner";
 
 class MergeError extends Data.TaggedError("MergeError")<{ message: string }> {}
 
@@ -29,7 +30,7 @@ export const merge = Command.make(
       const result = yield* withLocalApi(
         target,
         mergeLocalDeployments(first, second)
-      );
+      ).pipe(withSpinner("Merging", "local"));
       return yield* Console.log(
         `Merged deployment ${result.deploymentId}\n    Commit: ${result.commit}\n    Parents: ${first}, ${second}\n    App URL: ${result.url}`
       );

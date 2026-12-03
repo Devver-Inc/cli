@@ -4,6 +4,7 @@ import { Argument, Command } from "effect/cli";
 import { removeLocalDeployment } from "../../infra/api/local-deploy.requests";
 import { readConfig } from "../../infra/config/api";
 import { withLocalApi } from "../api";
+import { withSpinner } from "../spinner";
 
 class RemoveError extends Data.TaggedError("RemoveError")<{
   message: string;
@@ -27,7 +28,7 @@ export const remove = Command.make(
       const result = yield* withLocalApi(
         target,
         removeLocalDeployment(deploymentId)
-      );
+      ).pipe(withSpinner("Removing", "local"));
       return yield* Console.log(`Removed deployment ${result.removed}`);
     })
 ).pipe(
