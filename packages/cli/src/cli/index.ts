@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Console, Effect, Option, Runtime } from "effect";
+import { Console, Effect, Layer, Option, Runtime } from "effect";
 import { CliConfig, Command, GlobalFlag } from "effect/cli";
 
 import pkg from "../../../../package.json" with { type: "json" };
+import { tracingLayer } from "../../../server/tracing";
 import { versionLine } from "../infra/version";
 import { attach } from "./commands/attach";
 import { auth } from "./commands/auth";
@@ -171,8 +172,12 @@ if (
               )
             );
           });
+    const command = subcommands.some((entry) => entry.name === args[0])
+      ? `devver ${args[0]}`
+      : "devver";
     NodeRuntime.runMain(
       withCompletions.pipe(
+        Effect.withSpan(command),
         Effect.tapErrorTag("DeployAbortError", printExpected),
         Effect.tapErrorTag("InitAbortError", printExpected),
         Effect.tapErrorTag("CompletionInstallError", printExpected),
@@ -180,7 +185,9 @@ if (
         Effect.tapErrorTag("ServerLifecycleError", printExpected),
         Effect.tapErrorTag("UpdateError", printExpected),
         // @effect-diagnostics-next-line strictEffectProvide:off
-        Effect.provide(NodeServices.layer)
+        Effect.provide(
+          Layer.mergeAll(NodeServices.layer, tracingLayer("devver-cli"))
+        )
       )
     );
   }

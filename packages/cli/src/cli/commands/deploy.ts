@@ -139,7 +139,9 @@ export const resolveDbLinks = (projectId: string) =>
   });
 
 const cloudDeploy = Effect.gen(function* () {
-  const config = yield* Effect.try(() => readConfigFile());
+  const config = yield* Effect.try(() => readConfigFile()).pipe(
+    Effect.withSpan("deploy.config")
+  );
   if (config === null) {
     return yield* new DeploymentError({
       message: "Config file not found. Run 'devver init' to create one.",
@@ -151,12 +153,14 @@ const cloudDeploy = Effect.gen(function* () {
         "Local config is only supported for local deployments. Select a local server with 'devver attach' before deploying.",
     });
   }
-  yield* checkForGitRepo;
+  yield* checkForGitRepo.pipe(Effect.withSpan("deploy.git"));
   const { projectId, repoName, pushUrl } = yield* resolveRepository;
-  const branch = yield* getCurrentBranch;
-  const remoteBranchExists = yield* checkRemoteBranch(pushUrl, branch);
-  yield* checkForConflicts(pushUrl, branch, remoteBranchExists);
-  const commit = yield* getCurrentCommit;
+  const { branch, commit } = yield* Effect.gen(function* () {
+    const current = yield* getCurrentBranch;
+    const remoteBranchExists = yield* checkRemoteBranch(pushUrl, current);
+    yield* checkForConflicts(pushUrl, current, remoteBranchExists);
+    return { branch: current, commit: yield* getCurrentCommit };
+  }).pipe(Effect.withSpan("deploy.git"));
   yield* Console.log(
     `\n  Deployment Summary:\n    Repository: ${repoName}\n    Branch: ${branch}\n    Commit: ${commit.slice(0, 7)}\n    Push URL: ${pushUrl}`
   );
@@ -169,7 +173,10 @@ const cloudDeploy = Effect.gen(function* () {
     // oxlint-disable-next-line typescript/consistent-return -- Declined confirmation stops before pushing the branch.
     return;
   }
-  yield* pushBranch(pushUrl, branch).pipe(withSpinner("Pushing", "cloud"));
+  yield* pushBranch(pushUrl, branch).pipe(
+    Effect.withSpan("deploy.push"),
+    withSpinner("Pushing", "cloud")
+  );
   yield* Console.log(`Successfully pushed to ${repoName}`);
   const env = mergeEnv(config.env ?? {}, getDeploymentEnv(repoName));
   const dbLinks = yield* resolveDbLinks(projectId);
@@ -181,7 +188,7 @@ const cloudDeploy = Effect.gen(function* () {
     service: config.services,
     env: Object.keys(env).length === 0 ? undefined : env,
     dbLinks,
-  }).pipe(withSpinner("Deploying", "cloud"));
+  }).pipe(Effect.withSpan("deploy.api"), withSpinner("Deploying", "cloud"));
   yield* Console.log(
     `Deployment created successfully! (${((performance.now() - start) / 1000).toFixed(1)}s)`
   );
@@ -203,7 +210,9 @@ export const deploy = Command.make(
   },
   ({ verbose, open, service }) =>
     Effect.gen(function* () {
-      const target = (yield* Effect.tryPromise(readConfig))["local-target"];
+      const target = (yield* Effect.tryPromise(readConfig).pipe(
+        Effect.withSpan("deploy.config")
+      ))["local-target"];
       if (target !== undefined) {
         return yield* localDeploy(
           target,
