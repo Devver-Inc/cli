@@ -2,6 +2,7 @@ import { Console, Data, Effect, Runtime } from "effect";
 import { Argument, Command } from "effect/cli";
 
 import { attachTarget } from "../../infra/local-server/target";
+import { withSpinner } from "../spinner";
 
 export class ServerCreateError extends Data.TaggedError("ServerCreateError")<{
   message: string;
@@ -43,6 +44,7 @@ const createServer = Command.make(
         }),
     }).pipe(
       Effect.tap((url) => attachTarget(url)),
+      withSpinner("Starting server", "local"),
       Effect.flatMap((url) =>
         Console.log(
           `Server ready and attached at ${url}\nDeploy from any Git checkout with 'devver deploy'.`

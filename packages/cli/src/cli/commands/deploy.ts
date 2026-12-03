@@ -26,6 +26,7 @@ import {
   pushBranch,
 } from "../git";
 import { Prompt } from "../prompts";
+import { withSpinner } from "../spinner";
 import { localDeploy } from "./local-deploy";
 
 class DeploymentError extends Data.TaggedError("DeploymentError")<{
@@ -172,7 +173,10 @@ const cloudDeploy = Effect.gen(function* () {
     // oxlint-disable-next-line typescript/consistent-return -- Declined confirmation stops before pushing the branch.
     return;
   }
-  yield* pushBranch(pushUrl, branch).pipe(Effect.withSpan("deploy.push"));
+  yield* pushBranch(pushUrl, branch).pipe(
+    Effect.withSpan("deploy.push"),
+    withSpinner("Pushing", "cloud")
+  );
   yield* Console.log(`Successfully pushed to ${repoName}`);
   const env = mergeEnv(config.env ?? {}, getDeploymentEnv(repoName));
   const dbLinks = yield* resolveDbLinks(projectId);
@@ -184,7 +188,7 @@ const cloudDeploy = Effect.gen(function* () {
     service: config.services,
     env: Object.keys(env).length === 0 ? undefined : env,
     dbLinks,
-  }).pipe(Effect.withSpan("deploy.api"));
+  }).pipe(Effect.withSpan("deploy.api"), withSpinner("Deploying", "cloud"));
   yield* Console.log(
     `Deployment created successfully! (${((performance.now() - start) / 1000).toFixed(1)}s)`
   );

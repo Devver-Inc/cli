@@ -5,6 +5,7 @@ import { openBrowser } from "../../infra/auth/browser";
 import type { LocalTargetSchema } from "../../infra/config/api";
 import { withLocalApi } from "../api";
 import { getCurrentCommit, getRepositoryRoot } from "../git";
+import { withSpinner } from "../spinner";
 
 const MILLISECONDS = 1000;
 
@@ -26,15 +27,12 @@ export const localDeploy = (
           `\n  Deploying to ${target.name} (${target.instanceId})\n    Repository: ${source}\n    Commit: ${commit}`
         );
       }
-      yield* Console.log(
-        "  ⚠ Local deployments are not sandboxed: deployed code runs with your own user's access."
-      );
       const start = performance.now();
       const deployment = yield* createLocalDeployment({
         source,
         commit,
         service,
-      }).pipe(Effect.withSpan("deploy.api"));
+      }).pipe(Effect.withSpan("deploy.api"), withSpinner("Deploying", "local"));
       if (verbose) {
         yield* Console.log(
           `\nDeployment ready (${((performance.now() - start) / MILLISECONDS).toFixed(1)}s)`
