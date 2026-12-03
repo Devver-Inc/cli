@@ -1,10 +1,8 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import {
-  instanceParent,
-  readInstanceService,
-} from "../../../../server/identity";
+import { instanceParent, readInstanceService } from "@devver/server";
+
 import { execute, isProcessUnknown } from "../util/exec";
 
 const managerState = async (unit: string) => {

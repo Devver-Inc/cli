@@ -30,6 +30,9 @@ import { deploymentHandlers, instanceHandlers } from "./handlers";
 import { loadInstance } from "./identity";
 import { tracingLayer } from "./tracing";
 
+export { openDeploymentHost, stopDeploymentHost } from "./deployment-host";
+export type { DaemonSlot, DaemonSpec, DeploymentHost } from "./deployment-host";
+
 const childProcesses = NodeChildProcessSpawner.layer.pipe(
   Layer.provide(NodeFileSystem.layer),
   Layer.provide(NodePath.layer)

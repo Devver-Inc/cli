@@ -47,10 +47,14 @@ test("checks imports, test fixtures and cycles rather than silently scanning zer
   });
   fixture(
     {
+      "packages/foo/package.json":
+        '{"name":"@test/foo","exports":{".":"./index.ts","./main":"./main.ts"}}',
       "packages/foo/index.ts": 'export { value } from "./src/value";',
+      "packages/foo/main.ts": 'import "./src/value";',
       "packages/foo/src/value.ts": 'export const value = "foo";',
       "packages/foo/tests/fixture.ts": 'import "../index";',
-      "tests/caller.ts": 'import "../packages/foo/index";',
+      "tests/caller.ts":
+        'import "../packages/foo/index"; await import("@test/foo/main");',
     },
     (root) => {
       expect(checkBoundaries(root)).toEqual([]);
@@ -58,12 +62,16 @@ test("checks imports, test fixtures and cycles rather than silently scanning zer
   );
   fixture(
     {
+      "packages/foo/package.json":
+        '{"name":"@test/foo","exports":{".":"./index.ts"}}',
       "packages/foo/index.ts": 'export { value } from "./src/value";',
-      "packages/foo/src/value.ts": 'export const value = "foo";',
+      "packages/foo/extra.ts": 'export const extra = "extra";',
+      "packages/foo/src/value.ts":
+        'import "@test/foo"; export const value = "foo";',
       "packages/foo/tests/fixture.ts": 'export { value } from "../src/value";',
       "packages/bar/index.ts": 'await import("../foo/src/value");',
       "tests/caller.ts":
-        'import "../packages/foo/src/value"; import "../packages/foo/tests/fixture";',
+        'import "../packages/foo/src/value"; import "../packages/foo/tests/fixture"; import "../packages/foo/extra"; import "@test/foo/extra";',
       "scripts/a.ts": 'import "./b";',
       "scripts/b.ts": 'export { x } from "./a";',
     },
@@ -75,6 +83,15 @@ test("checks imports, test fixtures and cycles rather than silently scanning zer
       expect(errors).toContain("packages/bar/index.ts imports private module");
       expect(errors).toContain("tests/caller.ts imports private module");
       expect(errors).toContain("tests/caller.ts imports test fixture");
+      expect(errors).toContain(
+        "tests/caller.ts imports private module packages/foo/extra.ts"
+      );
+      expect(errors).toContain(
+        "tests/caller.ts imports unexported workspace module @test/foo/extra"
+      );
+      expect(errors).toContain(
+        "Import cycle: packages/foo/index.ts -> packages/foo/src/value.ts -> packages/foo/index.ts"
+      );
       expect(errors).toMatch(
         /Import cycle: scripts\/(?:a\.ts -> scripts\/b\.ts -> scripts\/a\.ts|b\.ts -> scripts\/a\.ts -> scripts\/b\.ts)/u
       );

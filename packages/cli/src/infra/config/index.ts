@@ -2,14 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { cwd } from "node:process";
 
-import { Data, Schema } from "effect";
-import { dump, load } from "js-yaml";
-
 import {
   LocalConfigFileSchema,
   localConfigFrom,
   ProcessRecipeSchema,
-} from "../../../../server/config";
+} from "@devver/server";
+import { Data, Schema } from "effect";
+import { dump, load } from "js-yaml";
+
 import type { ProjectDetection } from "./detect";
 
 const ServiceConfigSchema = Schema.Struct({

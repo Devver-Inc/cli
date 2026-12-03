@@ -11,14 +11,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect } from "effect";
-
 import {
   installedRelease,
   isNpmInstallation,
   isNewer,
   updatePlan,
-} from "../packages/cli/update";
+} from "@devver-inc/cli";
+import { Effect } from "effect";
 
 test("--update rejects a source checkout without invoking an installer", () => {
   const result = spawnSync(

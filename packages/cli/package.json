@@ -26,6 +26,11 @@
     "README.md"
   ],
   "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./tui": "./tui.ts",
+    "./windows-supervision": "./windows-supervision.ts"
+  },
   "publishConfig": {
     "access": "public"
   },

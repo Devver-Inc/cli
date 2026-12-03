@@ -4,12 +4,10 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
-    "./identity": "./identity.ts",
-    "./tracing": "./tracing.ts",
-    "./windows-acl": "./windows-acl.ts"
+    "./main": "./src/main.ts"
   },
   "scripts": {
-    "build": "bun build src/index.ts --target=node --packages=bundle --external @effect/sql-sqlite-bun/SqliteClient --minify-syntax --define DEVVER_NODE_SQLITE=true --outfile=dist/server.mjs",
+    "build": "bun build src/main.ts --target=node --packages=bundle --external @effect/sql-sqlite-bun/SqliteClient --minify-syntax --define DEVVER_NODE_SQLITE=true --outfile=dist/server.mjs",
     "test": "bun test ../../tests/server-identity.test.ts"
   },
   "dependencies": {

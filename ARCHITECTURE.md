@@ -27,7 +27,7 @@ The workspace root `package.json` is the canonical installed version. `packages/
 
 ## The CLI process
 
-`packages/cli/src/cli/index.ts` is the sole entrypoint. The command tree is `effect/cli`; `NodeRuntime.runMain` renders failures and sets the exit status. Only expected, already-worded errors (`DeployAbortError`, `ServerCreateError`, `ServerLifecycleError`, `UpdateError`) are printed at the process edge and marked reported, so everything else keeps its runtime diagnostics.
+`packages/cli/src/cli/index.ts` is the sole executable entrypoint. The workspace API in `packages/cli/index.ts` has no startup code and does not import the OpenTUI renderer or Windows supervisor. The command tree is `effect/cli`; `NodeRuntime.runMain` renders failures and sets the exit status. Only expected, already-worded errors (`DeployAbortError`, `ServerCreateError`, `ServerLifecycleError`, `UpdateError`) are printed at the process edge and marked reported, so everything else keeps its runtime diagnostics.
 
 Inside `packages/cli/src/`:
 
@@ -58,7 +58,7 @@ A local target shows the deployments of its attached instance, matched by the SH
 
 ## The local server
 
-`packages/server/src/index.ts` is a separate foreground Effect entrypoint (`<name> [port]`). It acquires the deployer inside the listener's scope, so cancellation withdraws active deployments and closes the store. The listener binds to 127.0.0.1 and keeps duplicate-`Host`/`Origin` and `Sec-Fetch-Site` same-origin checks on the raw Node request, before routing.
+`packages/server/src/main.ts` is the foreground Effect entrypoint (`<name> [port]`). Import it as `@devver/server/main` for listener and deployment host operations. The package root does not import it. The entrypoint acquires the deployer inside the listener's scope, so cancellation withdraws active deployments and closes the store. The listener binds to 127.0.0.1 and keeps duplicate-`Host`/`Origin` and `Sec-Fetch-Site` same-origin checks on the raw Node request, before routing.
 
 - `api.ts` declares the `HttpApi` endpoints and response schemas; `handlers.ts` implements them. `GET /api/v1/deployments` exposes non-secret statuses, so an older server without it reports unavailable rather than empty.
 - `identity.ts` keeps durable per-name identity under XDG data in owner-only `servers/` directories. Windows cannot use mode bits, so `windows-acl.ts` keeps instance state under an owner-only `%LOCALAPPDATA%\devver` DACL and rejects `XDG_DATA_HOME` overrides as untrusted.
@@ -74,7 +74,7 @@ A merge creates a new Git merge commit in the server-owned bare repository and a
 
 ## The resource engine
 
-`packages/server/engine.ts` owns an internal resource engine, with private implementation under `packages/server/src/engine/`. Deployment commands use it: each deployment owns one owner-only `resource-journals/<deploymentId>.sqlite` journal under the instance directory (an RcMap in `deployment/resources.ts` shares the opened engine among the workflow body, restart reconciliation and cleanup; one engine per journal means different apps never serialize behind one permit). The scoped `openResourceEngine` takes an owner-only SQLite journal path, idempotent providers, and a concurrency bound. It exposes `apply` and `teardown`. Provider failures carry a provider-authored JSON detail; `deployment/resources.ts` decodes it into `DeployFailure` stages at the deployment seam, and absent or malformed details fall back to the fixed server message.
+`packages/server/src/engine/engine.ts` owns an internal resource engine, with private implementation under `packages/server/src/engine/`. Deployment commands use it: each deployment owns one owner-only `resource-journals/<deploymentId>.sqlite` journal under the instance directory (an RcMap in `deployment/resources.ts` shares the opened engine among the workflow body, restart reconciliation and cleanup; one engine per journal means different apps never serialize behind one permit). The scoped `openResourceEngine` takes an owner-only SQLite journal path, idempotent providers, and a concurrency bound. It exposes `apply` and `teardown`. Provider failures carry a provider-authored JSON detail; `deployment/resources.ts` decodes it into `DeployFailure` stages at the deployment seam, and absent or malformed details fall back to the fixed server message.
 
 Two entries in the deployment resource graph are the desired state behind one deployment: `workspace` (git-reported facts; an existing matching checkout is reused with its untracked build output, an unusable one is only repaired while the deployment's own interrupted acquisition is provable and the store still marks it preparing) and `hosted-workload` (specification as durable output, reserve, prepare, publish, readiness, referencing the workspace's path through a `$ref`). Cleanup removes the workload before the workspace, journal-aware and convergent; only the exact unknown-id refusal falls back to that one resource's idempotent legacy physical cleanup. Releasing an engine or closing the instance scope releases the owner token only, never worktrees or journals.
 

@@ -9,12 +9,12 @@ import {
   EngineValidationError,
   refusalMessage,
   validationMessage,
-} from "./src/engine/errors";
+} from "./errors";
 import type {
   EngineError,
   TeardownRefusalReason,
   ValidationReason,
-} from "./src/engine/errors";
+} from "./errors";
 import {
   deletionOrder,
   planApply,
@@ -22,14 +22,11 @@ import {
   ResourceDeclarationSchema,
   ResourceIdSchema,
   resourceIdPattern,
-} from "./src/engine/graph";
-import type {
-  PersistedResource,
-  ResourceDeclaration,
-} from "./src/engine/graph";
-import { openJournal } from "./src/engine/journal";
-import type { ResourceJournal } from "./src/engine/journal";
-import type { ProviderFailure, ResourceProvider } from "./src/engine/provider";
+} from "./graph";
+import type { PersistedResource, ResourceDeclaration } from "./graph";
+import { openJournal } from "./journal";
+import type { ResourceJournal } from "./journal";
+import type { ProviderFailure, ResourceProvider } from "./provider";
 
 export {
   EngineBusyError,
@@ -37,16 +34,16 @@ export {
   EngineStateError,
   EngineTeardownRefusal,
   EngineValidationError,
-} from "./src/engine/errors";
+} from "./errors";
 export type {
   EngineError,
   TeardownRefusalReason,
   ValidationReason,
-} from "./src/engine/errors";
-export type { ResourceDeclaration } from "./src/engine/graph";
-export { ResourceDeclarationSchema } from "./src/engine/graph";
-export { ProviderFailure } from "./src/engine/provider";
-export type { ProviderCall, ResourceProvider } from "./src/engine/provider";
+} from "./errors";
+export type { ResourceDeclaration } from "./graph";
+export { ResourceDeclarationSchema } from "./graph";
+export { ProviderFailure } from "./provider";
+export type { ProviderCall, ResourceProvider } from "./provider";
 
 const ConcurrencySchema = Schema.Number.check(
   Schema.isInt(),
