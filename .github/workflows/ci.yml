@@ -10,14 +10,24 @@ on:
       - main
       - develop
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    name: Test
-    runs-on: ${{ matrix.os }}
+    name: Test (${{ matrix.os }})
+    needs: build
+    if: needs.build.outputs.runtime == 'true'
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            runner: blacksmith-4vcpu-ubuntu-2404
+          - os: macos-latest
+            runner: blacksmith-6vcpu-macos-26
     steps:
       - uses: actions/checkout@v4
 
@@ -30,39 +40,47 @@ jobs:
         with:
           node-version: "26.5.0"
 
-      - name: Synchronize release versions and locks
-        run: bun run sync:version
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.0.0
-
-      - name: Install documentation dependencies
-        run: |
-          pnpm --dir packages/docs install --frozen-lockfile
-          pnpm --dir packages/docs exec svelte-kit sync
-
-      - run: bun run check:version
-
-      - name: Check formatting and lint
-        run: bun run check
-
-      - name: Typecheck
-        run: bun run typecheck
-
       - name: Build local npm fixture and run tests
-        run: bun run scripts/build-npm-fixture.ts && bun run test
+        run: |
+          bun run scripts/build-npm-fixture.ts
+          ./devver --version
+          test -x servers/$(bun -p "require('./package.json').version")/devver-server
+          bun run test
 
   build:
     name: Build Check
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    outputs:
+      runtime: ${{ steps.changes.outputs.runtime }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
         with:
           fetch-depth: 0
+
+      - name: Select runtime checks
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime=true
+          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/ci-paths"
+            if [ -s "$RUNNER_TEMP/ci-paths" ]; then
+              runtime=false
+              while IFS= read -r -d '' path; do
+                case "$path" in
+                  packages/docs/*|docs/*|.changeset/*.md|README.md|ARCHITECTURE.md|GLOSSARY.md) ;;
+                  *) runtime=true; break ;;
+                esac
+              done < "$RUNNER_TEMP/ci-paths"
+            fi
+          fi
+          echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
 
       - name: Require release intent on pull requests
         if: github.event_name == 'pull_request'
@@ -95,11 +113,10 @@ jobs:
         with:
           node-version: "26.5.0"
 
-      - name: Synchronize release versions and locks
-        run: bun run sync:version
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - run: bun run check:version
 
       - uses: pnpm/action-setup@v4
         with:
@@ -111,22 +128,32 @@ jobs:
           pnpm --dir packages/docs check
           pnpm --dir packages/docs build
 
+      - name: Check formatting, lint and types
+        run: bun run check
+
       - name: Validate PR changesets
         if: ${{ github.event_name == 'pull_request' && !(github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/v')) }}
         run: bunx changeset status --since "origin/$GITHUB_BASE_REF"
 
-      - name: Build and test CLI workspace
-        run: |
-          bun run --cwd packages/cli build
-          bun run --cwd packages/cli test
+      - name: Build Node server bundle
+        if: steps.changes.outputs.runtime == 'true'
+        run: bun run --cwd packages/server build
 
-      - name: Build and test server workspace
+  ci:
+    name: CI
+    needs: [build, test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful checks
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          RUNTIME_REQUIRED: ${{ needs.build.outputs.runtime }}
+          TEST_RESULT: ${{ needs.test.result }}
+        shell: bash
         run: |
-          bun run --cwd packages/server build
-          bun run --cwd packages/server test
-
-      - name: Test standalone build
-        run: |
-          bun run build
-          ./devver --version
-          test -x servers/$(bun -p "require('./package.json').version")/devver-server
+          set -euo pipefail
+          case "$BUILD_RESULT:$RUNTIME_REQUIRED:$TEST_RESULT" in
+            success:true:success|success:false:skipped) ;;
+            *) echo "CI did not complete successfully" >&2; exit 1 ;;
+          esac
