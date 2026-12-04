@@ -84,17 +84,22 @@ for (const shell of ["bash", "zsh", "fish"] as const) {
       );
       expect(readFileSync(rc, "utf-8")).toBe(before);
       if (shell === "bash") {
-        for (const flags of ["-ic", "-lic"]) {
+        const reply = join(home, "completion reply");
+        for (const startup of [".bashrc", ".bash_profile"]) {
+          rmSync(reply, { force: true });
           const completed = spawnSync(
             "bash",
             [
-              flags,
-              `COMP_WORDS=(devver dep); COMP_CWORD=1; COMP_LINE="devver dep"; COMP_POINT=10; _devver devver dep devver; printf "%s\\n" "\${COMPREPLY[@]}"`,
+              "--noprofile",
+              "--norc",
+              "-ic",
+              `. "$HOME/${startup}"; COMP_WORDS=(devver dep); COMP_CWORD=1; COMP_LINE="devver dep"; COMP_POINT=10; _devver devver dep devver; printf "%s\\n" "\${COMPREPLY[@]}" > "$HOME/completion reply"`,
             ],
             { env, encoding: "utf-8" }
           );
-          expect(completed.status, completed.stderr).toBe(0);
-          expect(completed.stdout.trim()).toBe("deploy");
+          const output = `${startup}\n${completed.stdout}\n${completed.stderr}`;
+          expect(completed.status, output).toBe(0);
+          expect(readFileSync(reply, "utf-8").trim(), output).toBe("deploy");
         }
       } else if (Bun.which(shell) !== null) {
         const command =
