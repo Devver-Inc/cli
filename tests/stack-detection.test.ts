@@ -15,7 +15,7 @@ import {
   readConfigFile,
   suggestedLocalConfig,
   writeConfigFile,
-} from "../packages/cli/config";
+} from "@devver-inc/cli";
 
 const roots: string[] = [];
 const fixture = (

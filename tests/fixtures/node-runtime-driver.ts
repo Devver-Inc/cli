@@ -2,10 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { getCurrentBranch, serveCallback } from "@devver-inc/cli";
 import { Effect } from "effect";
-
-import { serveCallback } from "../../packages/cli/auth";
-import { getCurrentBranch } from "../../packages/cli/git";
 
 const reachable = async (host: string) => {
   try {

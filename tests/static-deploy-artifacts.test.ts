@@ -19,11 +19,11 @@ import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { windowsServersDirectory } from "@devver/server";
+import { stopDeploymentHost } from "@devver/server/main";
 import { Schema } from "effect";
 
 import pkg from "../package.json";
-import { stopDeploymentHost } from "../packages/server";
-import { windowsServersDirectory } from "../packages/server/windows-acl";
 
 const repo = join(import.meta.dir, "..");
 const onWindows = process.platform === "win32";

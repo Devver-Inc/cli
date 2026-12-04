@@ -1,10 +1,10 @@
 #!/usr/bin/env node
+import { tracingLayer } from "@devver/server";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, Layer, Option, Runtime } from "effect";
 import { CliConfig, Command, GlobalFlag } from "effect/cli";
 
 import pkg from "../../../../package.json" with { type: "json" };
-import { tracingLayer } from "../../../server/tracing";
 import { versionLine } from "../infra/version";
 import { attach } from "./commands/attach";
 import { auth } from "./commands/auth";

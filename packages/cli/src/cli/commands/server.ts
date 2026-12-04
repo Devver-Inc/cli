@@ -1,10 +1,7 @@
+import { listInstances, readInstanceService } from "@devver/server";
 import { Console, Data, Effect, Result, Runtime } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import {
-  listInstances,
-  readInstanceService,
-} from "../../../../server/identity";
 import { listLocalDeployments } from "../../infra/api/local-deploy.requests";
 import { saveLocalDeployments } from "../../infra/completion/cache";
 import { readConfig } from "../../infra/config/api";

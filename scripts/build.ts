@@ -27,7 +27,7 @@ if (!result.success) {
 
 rmSync("servers", { recursive: true, force: true });
 const server = await Bun.build({
-  entrypoints: ["./packages/server/src/index.ts"],
+  entrypoints: ["./packages/server/src/main.ts"],
   compile: {
     outfile: `servers/${pkg.version}/devver-server${process.platform === "win32" ? ".exe" : ""}`,
   },

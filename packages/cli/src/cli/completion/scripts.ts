@@ -1,6 +1,6 @@
+import { listInstances } from "@devver/server";
 import { Console, Effect } from "effect";
 
-import { listInstances } from "../../../../server/identity";
 import { localDeploymentIds } from "../../infra/completion/cache";
 
 export const serverNames = Effect.tryPromise(listInstances).pipe(

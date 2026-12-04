@@ -14,23 +14,23 @@ import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import type { ConstraintDecoder, Json, JsonObject } from "effect/Schema";
 
+import { DeployFailure } from "../api";
+import { DeploymentHost } from "../deployment-host";
+import type { HostService } from "../deployment-host";
+import { DeploymentStore } from "../deployment-store";
+import type { StoreService } from "../deployment-store";
 import {
   EngineOperationError,
   openResourceEngine,
   ProviderFailure,
-} from "../../engine";
+} from "../engine/engine";
 import type {
   EngineError,
   EngineTeardownRefusal,
   ProviderCall,
   ResourceDeclaration,
   ResourceEngine,
-} from "../../engine";
-import { DeployFailure } from "../api";
-import { DeploymentHost } from "../deployment-host";
-import type { HostService } from "../deployment-host";
-import { DeploymentStore } from "../deployment-store";
-import type { StoreService } from "../deployment-store";
+} from "../engine/engine";
 import { Git, gitFailureFor } from "../git-source";
 import type { GitFailure, GitService } from "../git-source";
 import { InstanceDirectory } from "../instance-directory";
