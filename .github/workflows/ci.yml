@@ -25,7 +25,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            runner: blacksmith-4vcpu-ubuntu-2404
+            runner: ubuntu-latest
           - os: macos-latest
             runner: blacksmith-6vcpu-macos-26
     steps:
