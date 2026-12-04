@@ -35,8 +35,8 @@ const localTarget = {
 test("init and cloud deploy reject unsupported or missing configs without writing or connecting", async () => {
   const root = mkdtempSync(join(tmpdir(), "devver-init-config-"));
   const project = join(root, "project");
-  const configDir = join(root, "devver", "config");
-  const configPath = join(configDir, "cli");
+  const configDir = join(root, "devver", "cli-state");
+  const configPath = join(configDir, "config%2Fcli");
   const env = {
     ...process.env,
     XDG_DATA_HOME: root,
@@ -174,7 +174,7 @@ test.each([
       mkdtempSync(join(tmpdir(), "devver-init-preview-"))
     );
     const project = join(root, "apps", "nestjs");
-    const configDir = join(root, "devver", "config");
+    const configDir = join(root, "devver", "cli-state");
     const destination = join(project, ".devver.yaml");
     let output = "";
     let enteredRun = false;
@@ -183,7 +183,7 @@ test.each([
     const expected = `process:\n  run: ${run}\n`;
     mkdirSync(project, { recursive: true });
     mkdirSync(configDir, { recursive: true });
-    writeFileSync(join(configDir, "cli"), JSON.stringify(localTarget));
+    writeFileSync(join(configDir, "config%2Fcli"), JSON.stringify(localTarget));
     writeFileSync(
       join(project, "package.json"),
       JSON.stringify({

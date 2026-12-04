@@ -44,8 +44,6 @@
     "@clack/prompts": "^1.1.0",
     "@effect/platform-node": "4.2.0",
     "@effect/platform-node-shared": "4.2.0",
-    "@flystorage/file-storage": "^1.2.2",
-    "@flystorage/local-fs": "^1.2.0",
     "@logto/node": "^3.1.8",
     "@opentui/core": "0.9.12",
     "@opentui/react": "0.9.12",
