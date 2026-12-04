@@ -331,7 +331,13 @@ async function failedDeployments(
   first: App,
   second: App
 ) {
-  const configFile = join(ws.root, "data", "devver", "config", "cli");
+  const configFile = join(
+    ws.root,
+    "data",
+    "devver",
+    "cli-state",
+    "config%2Fcli"
+  );
   const selected = readFileSync(configFile, "utf-8");
   const worktrees = join(instance, "worktrees");
   const originals = readdirSync(worktrees).toSorted();
