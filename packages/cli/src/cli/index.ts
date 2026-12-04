@@ -1,26 +1,37 @@
 #!/usr/bin/env node
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Console, Effect, Runtime } from "effect";
-import { Command } from "effect/cli";
+import { Console, Effect, Layer, Option, Runtime } from "effect";
+import { CliConfig, Command, GlobalFlag } from "effect/cli";
 
 import pkg from "../../../../package.json" with { type: "json" };
-import { auth } from "./auth";
-import { cloud } from "./cloud";
-import { config, init } from "./config";
-import { deploy } from "./deploy";
-import { attach, detach, server } from "./local-server";
-import { newCommand } from "./new";
-import { organization } from "./organization";
-import { project } from "./project";
-import { repos } from "./repos";
+import { tracingLayer } from "../../../server/tracing";
+import { versionLine } from "../infra/version";
+import { attach } from "./commands/attach";
+import { auth } from "./commands/auth";
+import { cloud } from "./commands/cloud";
+import { completionsCommand, CompletionScript } from "./commands/completions";
+import { config } from "./commands/config";
+import { deploy } from "./commands/deploy";
+import { detach } from "./commands/detach";
+import { init } from "./commands/init";
+import { merge } from "./commands/merge";
+import { newCommand } from "./commands/new";
+import { organization } from "./commands/organization";
+import { project } from "./commands/project";
+import { remove } from "./commands/remove";
+import { repos } from "./commands/repos";
+import { secret } from "./commands/secret";
+import { server } from "./commands/server";
+import { service } from "./commands/service";
+import { tui } from "./commands/tui";
+import {
+  deploymentIds,
+  extendCompletions,
+  serverNames,
+} from "./completion/scripts";
 import { root } from "./root";
-import { secret } from "./secret";
-import { launchTui, tui } from "./tui";
 import { runUpdate } from "./update";
-import { versionLine } from "./version";
 
-// Expected failures already carry a user-facing message, so the process edge
-// prints it and marks it reported to suppress duplicate cause logging.
 const printExpected = (error: {
   readonly message: string;
   [Runtime.errorReported]?: boolean;
@@ -30,48 +41,154 @@ const printExpected = (error: {
     error[Runtime.errorReported] = false;
   });
 
-export const cli = root.pipe(
-  Command.withHandler(({ apiUrl, update }) =>
-    Effect.gen(function* () {
-      if (update) {
-        return yield* runUpdate;
-      }
-      return yield* launchTui(undefined, apiUrl);
-    })
-  ),
-  Command.withSubcommands([
-    attach,
-    auth,
-    cloud,
-    config,
-    deploy,
-    detach,
-    init,
-    newCommand,
-    organization,
-    project,
-    repos,
-    secret,
-    server,
-    tui,
-  ])
+const subcommands = [
+  attach,
+  auth,
+  cloud,
+  completionsCommand,
+  config,
+  deploy,
+  detach,
+  init,
+  merge,
+  newCommand,
+  organization,
+  project,
+  remove,
+  repos,
+  secret,
+  server,
+  service,
+  tui,
+] as const;
+
+const helpTree = root.pipe(Command.withSubcommands(subcommands));
+const showRootHelp = Effect.gen(function* () {
+  const { builtIns } = yield* CliConfig.CliConfig;
+  yield* GlobalFlag.Help.run(true, {
+    builtIns,
+    command: helpTree,
+    commandPath: ["devver"],
+    version: versionLine(pkg.version),
+  });
+});
+
+const help = Command.make("help", {}, () => showRootHelp).pipe(
+  Command.withDescription("Show command help")
 );
 
-// Compiled Windows executables can report import.meta.main as false.
+export const cli = root.pipe(
+  Command.withHandler(({ update }) => (update ? runUpdate : showRootHelp)),
+  Command.withSubcommands([...subcommands, help])
+);
+
+const isCompletionScript = (value: unknown): value is string =>
+  typeof value === "string";
+
+const isConsoleMember = (
+  target: Console.Console,
+  property: PropertyKey
+): property is keyof Console.Console => property in target;
+
+const completionScript = CompletionScript.of({
+  generate: (shell) =>
+    Effect.gen(function* () {
+      const original = yield* Console.Console;
+      let script = "";
+      yield* GlobalFlag.Completions.run(Option.some(shell), {
+        command: cli,
+        commandPath: ["devver"],
+        version: versionLine(pkg.version),
+        builtIns: GlobalFlag.BuiltIns,
+      }).pipe(
+        Effect.provideService(
+          Console.Console,
+          new Proxy(original, {
+            get(target, property) {
+              if (property === "log") {
+                return (...messages: readonly unknown[]) => {
+                  for (const message of messages) {
+                    if (isCompletionScript(message)) {
+                      script += message;
+                    }
+                  }
+                };
+              }
+              return isConsoleMember(target, property)
+                ? target[property]
+                : undefined;
+            },
+          })
+        )
+      );
+      return `${extendCompletions(script, shell)}\n`;
+    }),
+});
+
 declare const DEVVER_STANDALONE_ENTRY: boolean;
 if (
   import.meta.main ||
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Build-only constant is absent in source and npm.
   (typeof DEVVER_STANDALONE_ENTRY === "boolean" && DEVVER_STANDALONE_ENTRY)
 ) {
-  NodeRuntime.runMain(
-    Command.run(cli, { version: versionLine(pkg.version) }).pipe(
-      Effect.tapErrorTag("DeployAbortError", printExpected),
-      Effect.tapErrorTag("ServerCreateError", printExpected),
-      Effect.tapErrorTag("ServerLifecycleError", printExpected),
-      Effect.tapErrorTag("UpdateError", printExpected),
-      // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer)
-    )
-  );
+  const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === "--completion-server-names") {
+    NodeRuntime.runMain(serverNames);
+  } else if (args.length === 1 && args[0] === "--completion-deployment-ids") {
+    NodeRuntime.runMain(deploymentIds);
+  } else {
+    const completion =
+      args.find((arg) => arg.startsWith("--completions="))?.split("=")[1] ??
+      (args[0] === "--completions" ? args[1] : undefined);
+    const program = Command.run(cli, {
+      version: versionLine(pkg.version),
+    }).pipe(Effect.provideService(CompletionScript, completionScript));
+    const withCompletions =
+      completion === undefined
+        ? program
+        : Effect.gen(function* () {
+            const original = yield* Console.Console;
+            return yield* program.pipe(
+              Effect.provideService(
+                Console.Console,
+                new Proxy(original, {
+                  get(target, property) {
+                    if (property === "log") {
+                      return (...messages: readonly unknown[]) => {
+                        for (const message of messages) {
+                          original.log(
+                            isCompletionScript(message)
+                              ? extendCompletions(message, completion)
+                              : message
+                          );
+                        }
+                      };
+                    }
+                    return isConsoleMember(target, property)
+                      ? target[property]
+                      : undefined;
+                  },
+                })
+              )
+            );
+          });
+    const command = subcommands.some((entry) => entry.name === args[0])
+      ? `devver ${args[0]}`
+      : "devver";
+    NodeRuntime.runMain(
+      withCompletions.pipe(
+        Effect.withSpan(command),
+        Effect.tapErrorTag("DeployAbortError", printExpected),
+        Effect.tapErrorTag("InitAbortError", printExpected),
+        Effect.tapErrorTag("CompletionInstallError", printExpected),
+        Effect.tapErrorTag("ServerCreateError", printExpected),
+        Effect.tapErrorTag("ServerLifecycleError", printExpected),
+        Effect.tapErrorTag("UpdateError", printExpected),
+        // @effect-diagnostics-next-line strictEffectProvide:off
+        Effect.provide(
+          Layer.mergeAll(NodeServices.layer, tracingLayer("devver-cli"))
+        )
+      )
+    );
+  }
 }

@@ -51,6 +51,15 @@ jobs:
           node-version: "26.5.0"
       - run: bun run sync:version && bun install --frozen-lockfile && bun run check:version
         if: steps.changes.outputs.changed == 'true'
+      - uses: pnpm/action-setup@v4
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          version: 12.0.0
+      - name: Install documentation dependencies
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          pnpm --dir packages/docs install --frozen-lockfile
+          pnpm --dir packages/docs exec svelte-kit sync
       - run: bun run check && bun run typecheck && bun run scripts/build-npm-fixture.ts && bun run test
         if: steps.changes.outputs.changed == 'true'
       - name: Choose an unused prerelease version from develop's plan

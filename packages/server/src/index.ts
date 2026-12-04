@@ -2,7 +2,13 @@
 import { createServer } from "node:http";
 import type { IncomingMessage } from "node:http";
 
-import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
+import {
+  NodeHttpServer,
+  NodeRuntime,
+  NodeChildProcessSpawner,
+  NodeFileSystem,
+  NodePath,
+} from "@effect/platform-node";
 import { Data, Effect, Layer } from "effect";
 import {
   FetchHttpClient,
@@ -14,9 +20,20 @@ import {
 import { HttpApiBuilder } from "effect/http-api";
 
 import { API_PATH, api } from "./api";
-import { openDeployer } from "./deploy";
+import { deploymentsLayer, instanceServicesLayer } from "./deploy";
+import {
+  deploymentCreateLayer,
+  deploymentGuardsLayer,
+  deploymentWorkflowLayer,
+} from "./deployment/create";
 import { deploymentHandlers, instanceHandlers } from "./handlers";
 import { loadInstance } from "./identity";
+import { tracingLayer } from "./tracing";
+
+const childProcesses = NodeChildProcessSpawner.layer.pipe(
+  Layer.provide(NodeFileSystem.layer),
+  Layer.provide(NodePath.layer)
+);
 
 const HOST = "127.0.0.1";
 const PORT = /^(?<zero>0|[1-9]\d*)$/u;
@@ -64,7 +81,6 @@ const serveOnListener = (name: string) =>
       });
     }
     const origin = `http://${HOST}:${address.port}`;
-    const deployer = yield* openDeployer(name);
 
     const requestPolicy = HttpRouter.middleware(
       (next) =>
@@ -73,7 +89,6 @@ const serveOnListener = (name: string) =>
           if (!(isNodeRequest(source) && isSameOrigin(source, origin))) {
             return HttpServerResponse.text("Forbidden", { status: 403 });
           }
-          // Effect's router ignores query strings and returns 404 for wrong methods.
           if (
             source.url !== undefined &&
             source.url.startsWith(`${API_PATH}/identity`) &&
@@ -94,11 +109,26 @@ const serveOnListener = (name: string) =>
         }),
       { global: true }
     );
+    const transports = Layer.mergeAll(FetchHttpClient.layer, childProcesses);
+    const instanceServices = instanceServicesLayer(name).pipe(
+      Layer.provide(transports)
+    );
+    const workflow = deploymentWorkflowLayer.pipe(
+      Layer.provide(deploymentGuardsLayer),
+      Layer.provide(instanceServices)
+    );
+    const deploymentStack = deploymentsLayer.pipe(
+      Layer.provideMerge(deploymentCreateLayer),
+      Layer.provideMerge(workflow),
+      Layer.provideMerge(instanceServices),
+      Layer.provideMerge(transports)
+    );
     const handler = yield* HttpRouter.toHttpEffect(
       Layer.mergeAll(
         HttpApiBuilder.layer(api).pipe(
           Layer.provide(instanceHandlers(instance)),
-          Layer.provide(deploymentHandlers(deployer))
+          Layer.provide(deploymentHandlers),
+          HttpRouter.provideRequest(deploymentStack)
         ),
         requestPolicy
       )
@@ -134,7 +164,6 @@ function parsePort(input: string | undefined) {
   return port;
 }
 
-// Compiled Windows executables can report import.meta.main as false.
 declare const DEVVER_STANDALONE_ENTRY: boolean;
 if (
   import.meta.main ||
@@ -153,5 +182,10 @@ if (
     console.log(url);
     return yield* Effect.never;
   });
-  NodeRuntime.runMain(Effect.scoped(main));
+  NodeRuntime.runMain(
+    Effect.scoped(main).pipe(
+      // @effect-diagnostics-next-line strictEffectProvide:off
+      Effect.provide(tracingLayer("devver-server"))
+    )
+  );
 }
