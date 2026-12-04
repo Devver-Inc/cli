@@ -40,13 +40,13 @@ const list = Command.make("list", {}, () =>
             { value: newRepo, label: "Create a new repository" },
           ],
         });
-        if (choice === "Canceled") {
+        if (choice === Prompt.cancelled) {
           yield* Prompt.outro("Selection canceled");
           return;
         }
         if (choice === newRepo) {
           const name = yield* Prompt.input("What is the name of the new repo?");
-          if (name === "" || name === "Canceled") {
+          if (name === "" || name === Prompt.cancelled) {
             yield* Prompt.outro("Selection canceled");
             return;
           }

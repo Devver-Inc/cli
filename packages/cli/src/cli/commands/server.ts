@@ -194,7 +194,7 @@ const remove = Command.make(
           message: `Remove ${name} and delete its deployments, history and state? This cannot be undone.`,
           options: Prompt.Questions.YNOpts,
         });
-        if (confirm !== "Yes") {
+        if (confirm !== true) {
           return yield* Console.log("Removal cancelled.");
         }
       }

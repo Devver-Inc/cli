@@ -96,7 +96,7 @@ const install = Command.make(
           message: "Apply these changes?",
           options: Prompt.Questions.YNOpts,
         });
-        if (answer !== "Yes") {
+        if (answer !== true) {
           return yield* new CompletionInstallError({
             message: "Installation cancelled. No files changed.",
           });

@@ -71,7 +71,7 @@ export const checkForGitRepo = Effect.gen(function* () {
       message: "Would you like to initialize a git repository?",
       options: Prompt.Questions.YNOpts,
     });
-    if (initialize !== "Yes") {
+    if (initialize !== true) {
       return yield* new DeployAbortError({
         message: "Deployment requires a git repository. Aborting.",
       });
@@ -96,7 +96,7 @@ export const checkForGitRepo = Effect.gen(function* () {
       message: "Would you like to create an initial commit?",
       options: Prompt.Questions.YNOpts,
     });
-    if (commit !== "Yes") {
+    if (commit !== true) {
       return yield* new DeployAbortError({
         message: "Deployment requires at least one commit. Aborting.",
       });
@@ -182,7 +182,7 @@ export const checkRemoteBranch = (pushUrl: string, branch: string) =>
       message: `Would you like to create branch '${branch}' on the remote?`,
       options: Prompt.Questions.YNOpts,
     });
-    if (choice !== "Yes") {
+    if (choice !== true) {
       return yield* new DeployAbortError({
         message: "Deployment requires the branch to exist. Aborting.",
       });

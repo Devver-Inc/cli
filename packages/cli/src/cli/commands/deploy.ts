@@ -57,14 +57,14 @@ const resolveRepository = Effect.gen(function* () {
       { value: "new_repo", label: "Create a new repository" },
     ],
   });
-  if (choice === "Canceled") {
+  if (choice === Prompt.cancelled) {
     return yield* new DeploymentError({
       message: "Repository selection cancelled.",
     });
   }
   if (choice === "new_repo") {
     const name = yield* Prompt.input("What is the name of the new repository?");
-    if (name === "" || name === "Canceled") {
+    if (name === "" || name === Prompt.cancelled) {
       return yield* new DeploymentError({
         message: "Repository creation cancelled.",
       });
@@ -88,7 +88,7 @@ const resolveRepository = Effect.gen(function* () {
 const readDbName = (message: string) =>
   Prompt.input(message).pipe(
     Effect.map((name) =>
-      name !== "" && name !== "Canceled" ? { MONGO_URL: name } : undefined
+      name !== "" && name !== Prompt.cancelled ? { MONGO_URL: name } : undefined
     )
   );
 
@@ -114,7 +114,7 @@ export const resolveDbLinks = (projectId: string) =>
         message: "Would you like to specify a database name?",
         options: Prompt.Questions.YNOpts,
       });
-      if (create !== "Yes") {
+      if (create !== true) {
         return undefined;
       }
       return yield* readDbName("Database name for MONGO_URL");
@@ -130,7 +130,7 @@ export const resolveDbLinks = (projectId: string) =>
         { value: "__skip__", label: "Skip database linking" },
       ],
     });
-    if (choice === "Canceled" || choice === "__skip__") {
+    if (choice === Prompt.cancelled || choice === "__skip__") {
       return undefined;
     }
     return choice === "__new__"
@@ -168,7 +168,7 @@ const cloudDeploy = Effect.gen(function* () {
     message: "Proceed with deployment?",
     options: Prompt.Questions.YNOpts,
   });
-  if (confirm !== "Yes") {
+  if (confirm !== true) {
     yield* Console.log("Deployment cancelled.");
     // oxlint-disable-next-line typescript/consistent-return -- Declined confirmation stops before pushing the branch.
     return;
