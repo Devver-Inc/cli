@@ -22,7 +22,7 @@ jobs:
   plan:
     name: Plan release
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release/v')) }}
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     outputs:
       tag: ${{ steps.merged.outputs.tag || steps.resume.outputs.tag }}
       version: ${{ steps.merged.outputs.version || steps.resume.outputs.version }}
@@ -135,7 +135,7 @@ jobs:
           - target: aarch64-apple-darwin
             os: blacksmith-6vcpu-macos-26
           - target: x86_64-unknown-linux-gnu
-            os: blacksmith-4vcpu-ubuntu-2604
+            os: blacksmith-4vcpu-ubuntu-2404
 
     steps:
       - uses: actions/checkout@v4
@@ -184,7 +184,7 @@ jobs:
   release:
     name: Create GitHub Release
     needs: [plan, build]
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: useblacksmith/checkout@v1
         with:
@@ -222,7 +222,7 @@ jobs:
   npm:
     name: Publish to npm
     needs: [plan, release]
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
       id-token: write
@@ -273,7 +273,7 @@ jobs:
   homebrew:
     name: Update Homebrew tap
     needs: [plan, release]
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - name: Update Homebrew formula
         env:
