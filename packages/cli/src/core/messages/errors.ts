@@ -1,4 +1,30 @@
 export const errorMessages = {
+  git: {
+    spawn: "Git subprocess could not start",
+    process: "Git subprocess could not complete",
+    timeout: "Git subprocess timed out",
+    outputLimit: "Git subprocess produced more output than allowed",
+    invalidRemote:
+      "Git remote must be nonempty and must not start with an option or contain control characters",
+    exit: ({
+      operation,
+      code,
+    }: {
+      readonly operation: string;
+      readonly code: number;
+    }) => `Git ${operation} failed (exit ${code})`,
+    missingRepository:
+      "This folder is not a Git repository. Run git init to create one.",
+    outsideWorktree: "Cannot deploy outside a Git work tree",
+    unbornHead: "Devver needs a commit to deploy. Commit your changes first.",
+    detachedHead: "Cannot deploy without a named Git branch",
+    invalidCommit: "Git rev-parse returned an invalid commit",
+    invalidCounts: "Git rev-list returned invalid ahead/behind counts",
+    repositoryRequired: "Deployment requires a git repository. Aborting.",
+    commitRequired: "Deployment requires at least one commit. Aborting.",
+    branchRequired: "Deployment requires the branch to exist. Aborting.",
+    behindRemote: "Please pull and resolve conflicts before deploying.",
+  },
   config: {
     invalidYaml: ({ path }: { readonly path: string }) =>
       `Invalid YAML in ${path}`,

@@ -31,6 +31,7 @@ export {
   setDeploymentEnv,
   writeSecretsFile,
 } from "./src/infra/config/secrets";
+export { Git } from "./src/infra/git";
 export { installedRelease, isNpmInstallation } from "./src/infra/update";
 export { deploymentGraph } from "./src/tui/graph/deployment-graph";
 export { intensity, lineage, reachOf } from "./src/tui/graph/focus";

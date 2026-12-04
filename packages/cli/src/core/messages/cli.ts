@@ -1,4 +1,26 @@
 export const cliMessages = {
+  git: {
+    noRepository: "✗ No git repository found in current directory",
+    initialize: "Would you like to initialize a git repository?",
+    initialized: "  ✓ Git repository initialized",
+    noCommits: "✗ No commits found in this repository",
+    initialCommit: "Would you like to create an initial commit?",
+    committed: "  ✓ Initial commit created",
+    branch: ({ branch }: { readonly branch: string }) =>
+      `  Current branch: ${branch}`,
+    remoteExists: ({ branch }: { readonly branch: string }) =>
+      `  ✓ Branch '${branch}' exists on remote`,
+    remoteMissing: ({ branch }: { readonly branch: string }) =>
+      `  Branch '${branch}' does not exist on remote yet`,
+    createRemote: ({ branch }: { readonly branch: string }) =>
+      `Would you like to create branch '${branch}' on the remote?`,
+    remotePlanned: ({ branch }: { readonly branch: string }) =>
+      `  ✓ Branch '${branch}' will be created with the deployment`,
+    behind: ({ behind }: { readonly behind: number }) =>
+      `  ⚠ Your branch is ${behind} commit(s) behind the remote`,
+    noConflicts: ({ branch }: { readonly branch: string }) =>
+      `  ✓ No conflicts with remote ${branch}`,
+  },
   prompts: {
     yes: "Yes",
     no: "No",
