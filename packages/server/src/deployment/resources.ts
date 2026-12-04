@@ -391,6 +391,7 @@ const hostedWorkloadProvider = (deps: ProviderDeps) => ({
           DeploymentType,
           deploymentTypeFor(specification.kind)
         ),
+        Effect.provideService(Git, deps.git),
         Effect.mapError(providerFailed)
       );
       yield* Effect.uninterruptible(

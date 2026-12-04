@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { getCurrentBranch, serveCallback } from "@devver-inc/cli";
-import { Effect } from "effect";
+import { getCurrentBranch, Git, serveCallback } from "@devver-inc/cli";
+import { NodeServices } from "@effect/platform-node";
+import { Effect, Layer } from "effect";
 
 const reachable = async (host: string) => {
   try {
@@ -53,7 +54,12 @@ const gitFailure = async () => {
   const previous = process.cwd();
   process.chdir(root);
   try {
-    await Effect.runPromise(getCurrentBranch);
+    await Effect.runPromise(
+      getCurrentBranch.pipe(
+        // @effect-diagnostics-next-line strictEffectProvide:off
+        Effect.provide(Git.layer.pipe(Layer.provideMerge(NodeServices.layer)))
+      )
+    );
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);

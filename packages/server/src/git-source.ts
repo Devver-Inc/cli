@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, realpath, rm } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 
 import { Context, Data, Effect, RcMap, Semaphore } from "effect";
 import type { Scope } from "effect";
@@ -335,6 +335,10 @@ export interface GitService {
     path: string,
     source?: string
   ) => Effect.Effect<string | null, GitFailure, ChildProcessSpawner>;
+  readonly committedPathExists: (
+    checkout: string,
+    path: string
+  ) => Effect.Effect<boolean, never, ChildProcessSpawner>;
   readonly removeWorktree: (
     repositoryId: string,
     worktree: string
@@ -601,6 +605,15 @@ export const openGit = (options: {
               source
             )
           )
+        ),
+      committedPathExists: (checkout, path) =>
+        git(checkout, "cat-file", [
+          "cat-file",
+          "-e",
+          `HEAD:${relative(checkout, path).replaceAll("\\", "/")}`,
+        ]).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false)
         ),
       removeWorktree: (repositoryId, worktree) =>
         withinRepository(

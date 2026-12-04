@@ -98,7 +98,7 @@ if [[ "$FEATURE" == deploy || "$FEATURE" == tui ]]; then
     console.log(JSON.stringify(row));
   ' "$XDG_DATA_HOME/devver/servers/$NAME/deployments.sqlite" "$DEPLOYMENT_ID" "$(< "$PROOF/selected-head.txt")" > "$PROOF/deployment-record.json"
   CONFIG="$XDG_DATA_HOME/devver/servers/$NAME/daemons/$DEPLOYMENT_ID/ferron.kdl"
-  [[ "$(stat -f '%OLp' "$CONFIG" 2>/dev/null || stat -c '%a' "$CONFIG")" == 600 ]]
+  [[ "$(stat -c '%a' "$CONFIG" 2>/dev/null || stat -f '%OLp' "$CONFIG")" == 600 ]]
   cp "$CONFIG" "$PROOF/ferron.kdl"
   grep -Eq '^\*:[0-9]+ \{$' "$PROOF/ferron.kdl"
   printf 'Fetched %s and confirmed committed content, the persisted ready record and the owner-only generated static config.\n' "$APP_URL" | tee -a "$PROOF/actions.txt"

@@ -162,7 +162,7 @@ const cloudDeploy = Effect.gen(function* () {
     return { branch: current, commit: yield* getCurrentCommit };
   }).pipe(Effect.withSpan("deploy.git"));
   yield* Console.log(
-    `\n  Deployment Summary:\n    Repository: ${repoName}\n    Branch: ${branch}\n    Commit: ${commit.slice(0, 7)}\n    Push URL: ${pushUrl}`
+    `\n  Deployment Summary:\n    Repository: ${repoName}\n    Branch: ${branch}\n    Commit: ${commit.slice(0, 7)}`
   );
   const confirm = yield* Prompt.select({
     message: "Proceed with deployment?",

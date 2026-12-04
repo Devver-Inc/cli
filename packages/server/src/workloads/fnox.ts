@@ -1,12 +1,14 @@
 import { lstat, mkdir, readFile, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { Data, Effect, Schema } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { parse } from "smol-toml";
 
 import { runProcess } from "../exec";
+import type { GitService } from "../git-source";
+import { Git } from "../git-source";
 import { locateFnox } from "../packaged-tools";
 import { safeEnvironmentName } from "./environment";
 import { insideDirectory } from "./root";
@@ -140,25 +142,20 @@ export const prepareFnoxLaunch = (
   directory: string,
   command: readonly string[],
   environment: Readonly<Record<string, string>>
-): Effect.Effect<readonly string[], FnoxPrepareFailure, ChildProcessSpawner> =>
+): Effect.Effect<
+  readonly string[],
+  FnoxPrepareFailure,
+  ChildProcessSpawner | GitService
+> =>
   Effect.gen(function* () {
+    const git = yield* Git;
     const settings = yield* Effect.tryPromise({
       try: async () => await launchSettings(config, target, directory),
       catch: invalid,
     });
-    yield* runProcess(
-      "git",
-      [
-        "cat-file",
-        "-e",
-        `HEAD:${relative(settings.checkout, settings.file).replaceAll("\\", "/")}`,
-      ],
-      {
-        cwd: settings.checkout,
-        timeoutMs: 10_000,
-        maxBufferBytes: 1024,
-      }
-    ).pipe(Effect.mapError(invalid));
+    if (!(yield* git.committedPathExists(settings.checkout, settings.file))) {
+      return yield* invalid();
+    }
     const fnox = yield* Effect.tryPromise({
       try: locateFnox,
       catch: () =>

@@ -5,6 +5,7 @@ import { Console, Effect, Layer, Option, Runtime } from "effect";
 import { CliConfig, Command, GlobalFlag } from "effect/cli";
 
 import pkg from "../../../../package.json" with { type: "json" };
+import { Git } from "../infra/git";
 import { versionLine } from "../infra/version";
 import { attach } from "./commands/attach";
 import { auth } from "./commands/auth";
@@ -187,7 +188,10 @@ if (
         Effect.tapErrorTag("UpdateError", printExpected),
         // @effect-diagnostics-next-line strictEffectProvide:off
         Effect.provide(
-          Layer.mergeAll(NodeServices.layer, tracingLayer("devver-cli"))
+          Layer.mergeAll(
+            Git.layer.pipe(Layer.provideMerge(NodeServices.layer)),
+            tracingLayer("devver-cli")
+          )
         )
       )
     );
