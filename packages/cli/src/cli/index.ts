@@ -24,13 +24,13 @@ import { secret } from "./commands/secret";
 import { server } from "./commands/server";
 import { service } from "./commands/service";
 import { tui } from "./commands/tui";
+import { update } from "./commands/update";
 import {
   deploymentIds,
   extendCompletions,
   serverNames,
 } from "./completion/scripts";
 import { root } from "./root";
-import { runUpdate } from "./update";
 
 const printExpected = (error: {
   readonly message: string;
@@ -60,6 +60,7 @@ const subcommands = [
   server,
   service,
   tui,
+  update,
 ] as const;
 
 const helpTree = root.pipe(Command.withSubcommands(subcommands));
@@ -78,7 +79,7 @@ const help = Command.make("help", {}, () => showRootHelp).pipe(
 );
 
 export const cli = root.pipe(
-  Command.withHandler(({ update }) => (update ? runUpdate : showRootHelp)),
+  Command.withHandler(() => showRootHelp),
   Command.withSubcommands([...subcommands, help])
 );
 
