@@ -23,7 +23,7 @@ Les archives autonomes sont disponibles sur [GitHub Releases](https://github.com
 
 ### Mises à jour et versions
 
-Les installations npm globales stable/nightly utilisent `devver --update`. Pour passer de stable à nightly, utilisez la commande d'installation ci-dessus. Les archives et builds source ne se mettent pas à jour automatiquement. Homebrew stable utilise `brew update && brew upgrade devver-cli`.
+Les installations npm globales stable/nightly utilisent `devver update`. Pour passer de stable à nightly, utilisez la commande d'installation ci-dessus. Les archives et builds source ne se mettent pas à jour automatiquement. Homebrew stable utilise `brew update && brew upgrade devver-cli`.
 
 Les versions de la CLI et du serveur doivent être strictement identiques. Les serveurs supervisés conservent leur binaire et leur environnement après une mise à jour de la CLI. Utilisez un nouveau nom de serveur pour un nouveau build.
 

@@ -23,7 +23,7 @@ Standalone archives are available from [GitHub Releases](https://github.com/Devv
 
 ### Updating and version checks
 
-Global npm stable/nightly installs use `devver --update`. To switch stable to nightly, use the nightly install above. Standalone and source builds do not self-update. Homebrew stable uses `brew update && brew upgrade devver-cli`.
+Global npm stable/nightly installs use `devver update`. To switch stable to nightly, use the nightly install above. Standalone and source builds do not self-update. Homebrew stable uses `brew update && brew upgrade devver-cli`.
 
 CLI and server versions must match exactly. Existing supervised servers retain their pinned binaries and environment after CLI upgrades. Use a fresh server name for a new build.
 
