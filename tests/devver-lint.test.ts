@@ -16,12 +16,20 @@ test("the Oxlint rule rejects missing and blank command descriptions", () => {
        new RuleTester().run("command-description", plugin.rules["command-description"], {
          valid: [
            'Command.make("deploy").pipe(Command.withDescription("Deploy a project"));',
-           'Command.make("deploy").pipe(Command.withDescription("Deploy a project"), Command.withSubcommands([]));'
+           'Command.make("deploy").pipe(Command.withDescription("Deploy a project"), Command.withSubcommands([]));',
+           'import { cliMessages } from "../../core/messages/cli"; Command.make("init").pipe(Command.withDescription(cliMessages.init.description));',
+           'import { cliMessages as messages } from "../../core/messages/cli"; Command.make("init").pipe(Command.withDescription(messages.init.description));',
+           { code: 'const cliMessages = { init: { description: "Initialize a project" } };', filename: '/packages/cli/src/core/messages/cli.ts' }
          ],
          invalid: [
            { code: 'Command.make("deploy");', errors: [{ message: /Add .pipe/u }] },
            { code: 'Command.make("deploy").pipe(Command.withDescription("   "));', errors: [{ message: /Add .pipe/u }] },
-           { code: 'Command.make("deploy").pipe(Command.withSubcommands([]));', errors: [{ message: /Add .pipe/u }] }
+           { code: 'Command.make("deploy").pipe(Command.withSubcommands([]));', errors: [{ message: /Add .pipe/u }] },
+           { code: 'Command.make("init").pipe(Command.withDescription(cliMessages.init.description));', errors: [{ message: /Add .pipe/u }] },
+           { code: 'import { cliMessages } from "../../other"; Command.make("init").pipe(Command.withDescription(cliMessages.init.description));', errors: [{ message: /Add .pipe/u }] },
+           { code: 'import { cliMessages } from "../../core/messages/cli"; Command.make("init").pipe(Command.withDescription(cliMessages.init.runCommand));', errors: [{ message: /Add .pipe/u }] },
+           { code: 'import { cliMessages } from "../../core/messages/cli"; Command.make("init").pipe(Command.withDescription(cliMessages["init"].description));', errors: [{ message: /Add .pipe/u }] },
+           { code: 'const cliMessages = { init: { description: "  " } };', filename: '/packages/cli/src/core/messages/cli.ts', errors: [{ message: /Catalog command descriptions/u }] }
          ]
        });`,
     ],

@@ -10,6 +10,8 @@ import {
 import { Data, Schema } from "effect";
 import { dump, load } from "js-yaml";
 
+import { cliMessages } from "../../core/messages/cli";
+import { errorMessages } from "../../core/messages/errors";
 import type { ProjectDetection } from "./detect";
 
 const ServiceConfigSchema = Schema.Struct({
@@ -73,7 +75,7 @@ export function readConfigFile(root?: string): DevverConfigFile | null {
   try {
     parsed = load(content);
   } catch {
-    throw new Error(`Invalid YAML in ${configPath}`);
+    throw new Error(errorMessages.config.invalidYaml({ path: configPath }));
   }
   try {
     const file = Schema.decodeUnknownSync(
@@ -83,7 +85,7 @@ export function readConfigFile(root?: string): DevverConfigFile | null {
       ? decodeDevverConfigFile(file)
       : localConfigFrom(file);
   } catch {
-    throw new Error(`Invalid devver config in ${configPath}`);
+    throw new Error(errorMessages.config.invalid({ path: configPath }));
   }
 }
 
@@ -93,8 +95,7 @@ export function suggestedLocalConfig(
   const [project] = detection.projects;
   if (detection.projects.length !== 1 || project?.root !== ".") {
     throw new InitAbortError({
-      message:
-        "This workspace has multiple projects. Devver can't create a local config for them yet. No config was written.",
+      message: errorMessages.config.multipleProjects,
     });
   }
   if (project.stack.category === "static") {
@@ -103,8 +104,7 @@ export function suggestedLocalConfig(
   const { packageManager, scripts } = project;
   if (packageManager === undefined || project.stack.framework === null) {
     throw new InitAbortError({
-      message:
-        "Devver couldn't determine how to run this project. Create .devver.yaml manually. No config was written.",
+      message: errorMessages.config.unknownRunCommand,
     });
   }
   return {
@@ -122,15 +122,14 @@ export function serializeConfigFile(
   if ("process" in localConfig && localConfig.process !== undefined) {
     if (localConfig.process.run.trim() === "") {
       throw new InitAbortError({
-        message: "A run command is required. No config was written.",
+        message: errorMessages.config.runRequired,
       });
     }
     try {
       Schema.decodeSync(ProcessRecipeSchema)(localConfig.process);
     } catch {
       throw new InitAbortError({
-        message:
-          "Process commands must be plain executable arguments without shell operators or quoting. No config was written.",
+        message: errorMessages.config.invalidProcessCommand,
       });
     }
   }
@@ -138,7 +137,7 @@ export function serializeConfigFile(
     localConfigFrom(localConfig);
   } catch {
     throw new InitAbortError({
-      message: "Invalid local deployment configuration. No config was written.",
+      message: errorMessages.config.invalidLocal,
     });
   }
   return dump(localConfig, { noRefs: true });
@@ -158,5 +157,5 @@ export function writeConfigFile(
   fs.writeFileSync(configPath, serializeConfigFile(config), {
     flag: "wx",
   });
-  console.log(`\nConfig written to ${configPath}`);
+  console.log(cliMessages.init.configWritten({ path: configPath }));
 }

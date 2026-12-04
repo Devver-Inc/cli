@@ -62,7 +62,7 @@ const list = Command.make("list", {}, () =>
             : project.name,
       })),
     });
-    if (choice === "Canceled") {
+    if (choice === Prompt.cancelled) {
       yield* Prompt.outro("Project selection canceled");
       return;
     }
@@ -99,14 +99,14 @@ const databaseConfiguration = Effect.gen(function* () {
     message: "Attach a database to this project?",
     options: Prompt.Questions.YNOpts,
   });
-  if (wantDb === "Canceled") {
+  if (wantDb === Prompt.cancelled) {
     return yield* projectCreationCancelled;
   }
-  if (wantDb !== "Yes") {
+  if (!wantDb) {
     return undefined;
   }
   const rootUsername = yield* Prompt.input("Mongo root username");
-  if (rootUsername === "Canceled") {
+  if (rootUsername === Prompt.cancelled) {
     return yield* projectCreationCancelled;
   }
   if (rootUsername === "") {
@@ -115,7 +115,7 @@ const databaseConfiguration = Effect.gen(function* () {
     });
   }
   const rootPassword = yield* Prompt.secretInput("Mongo root password");
-  if (rootPassword === "Canceled") {
+  if (rootPassword === Prompt.cancelled) {
     return yield* projectCreationCancelled;
   }
   if (rootPassword === "") {
@@ -126,23 +126,23 @@ const databaseConfiguration = Effect.gen(function* () {
   const replicas = yield* Prompt.input(
     `Replicas (1-3) [${defaultDb.replicaCount}]`
   );
-  if (replicas === "Canceled") {
+  if (replicas === Prompt.cancelled) {
     return yield* projectCreationCancelled;
   }
   const ramInput = yield* Prompt.input(`RAM (Gi, >=0.5) [${defaultDb.ram}]`);
-  if (ramInput === "Canceled") {
+  if (ramInput === Prompt.cancelled) {
     return yield* projectCreationCancelled;
   }
   const cpuInput = yield* Prompt.input(
     `CPU cores (>=0.1) [${defaultDb.cpuCores}]`
   );
-  if (cpuInput === "Canceled") {
+  if (cpuInput === Prompt.cancelled) {
     return yield* projectCreationCancelled;
   }
   const storageInput = yield* Prompt.input(
     `Storage (Gi, 5-500) [${defaultDb.storage}]`
   );
-  if (storageInput === "Canceled") {
+  if (storageInput === Prompt.cancelled) {
     return yield* projectCreationCancelled;
   }
   return {

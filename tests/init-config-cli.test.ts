@@ -161,9 +161,15 @@ test("init and cloud deploy reject unsupported or missing configs without writin
   }
 });
 
-test.each(["Yes", "No"])(
-  "init previews the edited config before confirmation: %s",
-  async (answer) => {
+test.each([
+  { answer: "Yes", run: "npm run start:dev" },
+  { answer: "No", run: "npm run start:dev" },
+  { answer: "Yes", run: "Canceled" },
+  { answer: "Cancel", run: "npm run start:dev" },
+  { answer: "Cancel input", run: "npm run start:dev" },
+])(
+  "init previews the edited config before confirmation: %j",
+  async ({ answer, run }) => {
     const root = realpathSync(
       mkdtempSync(join(tmpdir(), "devver-init-preview-"))
     );
@@ -174,7 +180,7 @@ test.each(["Yes", "No"])(
     let enteredRun = false;
     let confirmed = false;
     let existedBeforeConfirmation = false;
-    const expected = "process:\n  run: npm run start:dev\n";
+    const expected = `process:\n  run: ${run}\n`;
     mkdirSync(project, { recursive: true });
     mkdirSync(configDir, { recursive: true });
     writeFileSync(join(configDir, "cli"), JSON.stringify(localTarget));
@@ -203,12 +209,16 @@ test.each(["Yes", "No"])(
           output += stripVTControlCharacters(Buffer.from(data).toString());
           if (!enteredRun && output.includes("Run command")) {
             enteredRun = true;
-            terminal.write("npm run start:dev\r");
+            terminal.write(answer === "Cancel input" ? "\u0003" : `${run}\r`);
           }
           if (!confirmed && output.includes("Create .devver.yaml?")) {
             existedBeforeConfirmation = existsSync(destination);
             confirmed = true;
-            terminal.write(answer === "Yes" ? "\r" : "\u001B[B\r");
+            if (answer === "Cancel") {
+              terminal.write("\u0003");
+            } else {
+              terminal.write(answer === "Yes" ? "\r" : "\u001B[B\r");
+            }
           }
         },
       },
@@ -216,6 +226,13 @@ test.each(["Yes", "No"])(
     try {
       const status = await child.exited;
       const normalized = output.replaceAll("\r\n", "\n");
+      if (answer === "Cancel input") {
+        expect(status, normalized).not.toBe(0);
+        expect(confirmed).toBe(false);
+        expect(existsSync(destination)).toBe(false);
+        expect(normalized).toContain("Config creation cancelled");
+        return;
+      }
       const preview = `File to create: ${destination}`;
       const displayedCode = normalized
         .split("\n")
