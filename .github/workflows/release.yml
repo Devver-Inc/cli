@@ -59,6 +59,15 @@ jobs:
       - run: bun install --frozen-lockfile && bun run check:version
       - run: git branch develop origin/develop
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.tag }}
+      - uses: pnpm/action-setup@v4
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.tag }}
+        with:
+          version: 12.0.0
+      - name: Install documentation dependencies
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.tag }}
+        run: |
+          pnpm --dir packages/docs install --frozen-lockfile
+          pnpm --dir packages/docs exec svelte-kit sync
       - name: Apply reviewed changesets
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.tag }}
         run: |
