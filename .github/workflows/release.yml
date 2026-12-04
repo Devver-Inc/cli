@@ -22,7 +22,7 @@ jobs:
   plan:
     name: Plan release
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release/v')) }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     outputs:
       tag: ${{ steps.merged.outputs.tag || steps.resume.outputs.tag }}
       version: ${{ steps.merged.outputs.version || steps.resume.outputs.version }}
@@ -31,7 +31,7 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: test "$GITHUB_REF" = refs/heads/main
 
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
         with:
           ref: ${{ inputs.tag || github.event.pull_request.merge_commit_sha || 'main' }}
           fetch-depth: 0
@@ -133,9 +133,9 @@ jobs:
       matrix:
         include:
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: blacksmith-6vcpu-macos-26
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: blacksmith-4vcpu-ubuntu-2604
 
     steps:
       - uses: actions/checkout@v4
@@ -184,9 +184,9 @@ jobs:
   release:
     name: Create GitHub Release
     needs: [plan, build]
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
         with:
           ref: ${{ needs.plan.outputs.tag }}
 
@@ -222,12 +222,12 @@ jobs:
   npm:
     name: Publish to npm
     needs: [plan, release]
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
         with:
           ref: ${{ needs.plan.outputs.tag }}
 
@@ -273,7 +273,7 @@ jobs:
   homebrew:
     name: Update Homebrew tap
     needs: [plan, release]
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - name: Update Homebrew formula
         env:
