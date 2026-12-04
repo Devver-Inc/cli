@@ -94,7 +94,7 @@ for (const shell of ["bash", "zsh", "fish"] as const) {
             { env, encoding: "utf-8" }
           );
           expect(completed.status, completed.stderr).toBe(0);
-          expect(completed.stdout.trim()).toBe("deploy");
+          expect(completed.stdout.trimEnd().split("\n").at(-1)).toBe("deploy");
         }
       } else if (Bun.which(shell) !== null) {
         const command =

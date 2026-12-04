@@ -135,9 +135,10 @@ function checkout(root: string) {
   return { site, first };
 }
 
-function linuxManager(root: string) {
+function linuxManager(root: string, gitPath: string) {
   const directory = join(root, "fake-bin");
   mkdirSync(directory);
+  symlinkSync(gitPath, join(directory, "git"));
   writeFileSync(
     join(directory, "systemd-run"),
     '#!/bin/sh\nfor arg do case "$arg" in --unit=*) unit="$(printf "%s" "$arg" | /usr/bin/cut -d= -f2)";; esac; done\nwhile [ "$1" != "--" ]; do shift; done\nshift\n"$@" >/dev/null 2>&1 &\necho "$!" > "$XDG_DATA_HOME/$unit.pid"\n',
@@ -184,10 +185,10 @@ function workspace() {
   const root = mkdtempSync(join(tmpdir(), "devver-artifact-deploy-"));
   const system = process.env.SystemRoot ?? "C:\\Windows";
   const paths = [
-    ...(process.platform === "linux" ? [linuxManager(root)] : []),
-    ...(process.platform === "darwin" ? [] : [dirname(gitPath)]),
+    ...(process.platform === "linux" ? [linuxManager(root, gitPath)] : []),
     ...(onWindows
       ? [
+          dirname(gitPath),
           join(system, "System32"),
           join(system, "System32", "WindowsPowerShell", "v1.0"),
         ]
