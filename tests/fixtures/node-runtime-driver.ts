@@ -43,7 +43,7 @@ const rejected = Effect.gen(function* () {
     return response.status;
   });
   const message = yield* completed.pipe(
-    Effect.map(() => null),
+    Effect.as(null),
     Effect.catchCause((cause) => Effect.succeed(String(cause)))
   );
   return { status, message };
@@ -56,7 +56,6 @@ const gitFailure = async () => {
   try {
     await Effect.runPromise(
       getCurrentBranch.pipe(
-        // @effect-diagnostics-next-line strictEffectProvide:off
         Effect.provide(Git.layer.pipe(Layer.provideMerge(NodeServices.layer)))
       )
     );

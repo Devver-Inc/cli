@@ -190,9 +190,6 @@ if (
     return yield* Effect.never;
   });
   NodeRuntime.runMain(
-    Effect.scoped(main).pipe(
-      // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(tracingLayer("devver-server"))
-    )
+    Effect.scoped(main).pipe(Effect.provide(tracingLayer("devver-server")))
   );
 }

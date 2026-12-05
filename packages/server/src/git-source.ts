@@ -259,10 +259,9 @@ const addWorktree = (options: {
     const worktree = join(options.worktrees, options.deploymentId);
     const present = yield* fsStep(
       async () =>
-        await lstat(worktree).then(
-          () => true,
-          () => false
-        )
+        await lstat(worktree)
+          .then(() => true)
+          .catch(() => false)
     );
     if (present) {
       yield* removeWorktree(options.bare, worktree);
@@ -511,20 +510,15 @@ export const openGit = (options: {
               const bare = bareRepository(options.repositories, repositoryId);
               const present = yield* fsStep(
                 async () =>
-                  await lstat(worktree).then(
-                    () => true,
-                    () => false
-                  )
+                  await lstat(worktree)
+                    .then(() => true)
+                    .catch(() => false)
               );
               if (!present) {
                 return { present: false } as const;
               }
               const absolute = yield* fsStep(
-                async () =>
-                  await realpath(worktree).then(
-                    (real) => real,
-                    () => worktree
-                  )
+                async () => await realpath(worktree).catch(() => worktree)
               );
               const registered = yield* git(bare, "worktree list", [
                 "worktree",

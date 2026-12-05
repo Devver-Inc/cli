@@ -296,10 +296,8 @@ export const deploymentsLayer: Layer.Layer<
               .pipe(Effect.mapError(deployFailureOf))
         )
       ).pipe(
-        Effect.onExit((exit) =>
-          Exit.isSuccess(exit)
-            ? Effect.void
-            : Effect.ignore(publications.unpublish(deployment.deploymentId))
+        Effect.onError(() =>
+          Effect.ignore(publications.unpublish(deployment.deploymentId))
         )
       );
 

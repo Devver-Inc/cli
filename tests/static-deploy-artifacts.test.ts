@@ -95,10 +95,9 @@ async function response(url: string, options?: RequestInit) {
 }
 
 async function refuses(url: string) {
-  const connected = await response(url).then(
-    () => true,
-    () => false
-  );
+  const connected = await response(url)
+    .then(() => true)
+    .catch(() => false);
   expect(connected).toBe(false);
 }
 

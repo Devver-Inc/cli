@@ -190,7 +190,6 @@ if (
         Effect.tapErrorTag("ServerCreateError", printExpected),
         Effect.tapErrorTag("ServerLifecycleError", printExpected),
         Effect.tapErrorTag("UpdateError", printExpected),
-        // @effect-diagnostics-next-line strictEffectProvide:off
         Effect.provide(
           Layer.mergeAll(
             Git.layer.pipe(Layer.provideMerge(NodeServices.layer)),

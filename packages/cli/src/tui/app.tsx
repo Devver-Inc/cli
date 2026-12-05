@@ -202,18 +202,18 @@ function copyUrl(
     setStatus("Could not copy the deployment URL.");
     return;
   }
-  void target.copyUrl(url).then(
-    (copied) => {
+  void target
+    .copyUrl(url)
+    .then((copied) => {
       setStatus(
         copied
           ? "Sent deployment URL to clipboard."
           : "Could not copy the deployment URL."
       );
-    },
-    () => {
+    })
+    .catch(() => {
       setStatus("Could not copy the deployment URL.");
-    }
-  );
+    });
 }
 
 function openUrl(
@@ -447,8 +447,9 @@ function LocalApp({
       return;
     }
     setEditor({ kind: "saving", id });
-    void target.renameDeployment(id, name).then(
-      ({ displayName }) => {
+    void target
+      .renameDeployment(id, name)
+      .then(({ displayName }) => {
         setResult((previous) =>
           previous.kind === "loaded"
             ? {
@@ -461,29 +462,30 @@ function LocalApp({
         );
         setEditor({ kind: "idle" });
         setStatus("Deployment renamed.");
-      },
-      // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Promise rejection is external; only the safe HTTP status is inspected.
-      (error: unknown) => {
-        setEditor({ kind: "editing", id, value });
-        if (
-          error instanceof Error &&
-          "status" in error &&
-          error.status === 405
-        ) {
-          setStatus("This server does not support renaming deployments.");
-        } else if (
-          error instanceof Error &&
-          "status" in error &&
-          error.status === 404
-        ) {
-          setStatus(
-            "Deployment not found, or this server does not support renaming."
-          );
-        } else {
-          setStatus("Could not rename deployment. Try again.");
+      })
+      .catch(
+        // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Promise rejection is external; only the safe HTTP status is inspected.
+        (error: unknown) => {
+          setEditor({ kind: "editing", id, value });
+          if (
+            error instanceof Error &&
+            "status" in error &&
+            error.status === 405
+          ) {
+            setStatus("This server does not support renaming deployments.");
+          } else if (
+            error instanceof Error &&
+            "status" in error &&
+            error.status === 404
+          ) {
+            setStatus(
+              "Deployment not found, or this server does not support renaming."
+            );
+          } else {
+            setStatus("Could not rename deployment. Try again.");
+          }
         }
-      }
-    );
+      );
   }
 
   function confirmMerge() {
@@ -501,8 +503,9 @@ function LocalApp({
     }
     mergingRef.current = true;
     setMerging(true);
-    void target.mergeDeployments(first, second).then(
-      (merged) => {
+    void target
+      .mergeDeployments(first, second)
+      .then((merged) => {
         setResult((previous) =>
           previous.kind === "loaded"
             ? {
@@ -530,18 +533,19 @@ function LocalApp({
         setStatus(
           `Merged ${merged.deploymentId.slice(0, 8)}. Press o to open.`
         );
-      },
-      // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Promise rejection is external; only the known HTTP error is inspected.
-      (error: unknown) => {
-        mergingRef.current = false;
-        setMerging(false);
-        setStatus(
-          isSameRevision(error)
-            ? "Both deployments already have the same revision"
-            : "Merge failed. Check devver merge for details; both sources are unchanged."
-        );
-      }
-    );
+      })
+      .catch(
+        // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Promise rejection is external; only the known HTTP error is inspected.
+        (error: unknown) => {
+          mergingRef.current = false;
+          setMerging(false);
+          setStatus(
+            isSameRevision(error)
+              ? "Both deployments already have the same revision"
+              : "Merge failed. Check devver merge for details; both sources are unchanged."
+          );
+        }
+      );
   }
 
   function toggleMergeSelection() {
@@ -839,18 +843,18 @@ export function App(props: AppProps): React.ReactNode {
   const [update, setUpdate] = useState<Candidate | undefined>();
   useEffect(() => {
     let active = true;
-    void props.checkUpdate?.().then(
-      (candidate) => {
+    void props
+      .checkUpdate?.()
+      .then((candidate) => {
         if (active) {
           setUpdate(candidate);
         }
-      },
-      () => {
+      })
+      .catch(() => {
         if (active) {
           setUpdate(undefined);
         }
-      }
-    );
+      });
     return () => {
       active = false;
     };

@@ -78,7 +78,10 @@ export const DeploymentStatuses = Schema.Array(
 );
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.Error builds the error class at this contract boundary; it is not a throw.
-export class DeployFailure extends Schema.Error<DeployFailure>("DeployFailure")(
+export class DeployFailure extends Schema.Error<
+  DeployFailure,
+  { readonly brand: unique symbol }
+>("DeployFailure")(
   {
     _tag: Schema.tag("DeployFailure"),
     stage: DeployStageSchema,
@@ -88,15 +91,19 @@ export class DeployFailure extends Schema.Error<DeployFailure>("DeployFailure")(
 ) {}
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.Error declares a typed HTTP error.
-export class DeploymentNotFound extends Schema.Error<DeploymentNotFound>(
-  "DeploymentNotFound"
-)(
+export class DeploymentNotFound extends Schema.Error<
+  DeploymentNotFound,
+  { readonly brand: unique symbol }
+>("DeploymentNotFound")(
   { _tag: Schema.tag("DeploymentNotFound"), message: Schema.String },
   { httpApiStatus: 404 }
 ) {}
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.Error declares a typed HTTP error.
-export class MergeRejected extends Schema.Error<MergeRejected>("MergeRejected")(
+export class MergeRejected extends Schema.Error<
+  MergeRejected,
+  { readonly brand: unique symbol }
+>("MergeRejected")(
   { _tag: Schema.tag("MergeRejected"), message: Schema.String },
   { httpApiStatus: 400 }
 ) {}
