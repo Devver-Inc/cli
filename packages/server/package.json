@@ -17,7 +17,7 @@
     "@effect/sql-sqlite-node": "4.2.0",
     "@opentunnel/client": "0.6.1",
     "effect": "4.2.0",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^5.5.0",
     "smol-toml": "^1.6.0",
     "xdg-basedir": "^5.1.0"
   }
