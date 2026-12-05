@@ -246,3 +246,38 @@ export const checkForConflicts = (
     yield* Console.log(`  ✓ No conflicts with remote ${branch}`);
     return undefined;
   });
+
+const CONFIG_PATHSPEC = ":(top).devver.yaml";
+
+export const committedConfigChanged = (from: string, to: string) =>
+  Effect.gen(function* () {
+    const result = yield* git(
+      "diff",
+      "--quiet",
+      from,
+      to,
+      "--",
+      CONFIG_PATHSPEC
+    );
+    if (result.code === 0) {
+      return false;
+    }
+    if (result.code === 1) {
+      return true;
+    }
+    return yield* new DeployAbortError({
+      message: `Git diff ${from.slice(0, 7)}..${to.slice(0, 7)} on .devver.yaml failed (exit ${
+        result.code ?? "signal"
+      })`,
+    });
+  });
+
+export const worktreeConfigDirty = Effect.gen(function* () {
+  const result = yield* git("status", "--porcelain", "--", CONFIG_PATHSPEC);
+  if (result.code !== 0) {
+    return yield* new DeployAbortError({
+      message: `Git status on .devver.yaml failed (exit ${result.code ?? "signal"})`,
+    });
+  }
+  return result.stdout !== "";
+});

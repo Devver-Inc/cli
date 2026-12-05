@@ -1,6 +1,7 @@
 import { Console, Data, Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
+import { cliMessages } from "../../core/messages/cli";
 import {
   createDeployment,
   createRepository,
@@ -28,6 +29,7 @@ import {
 import { Prompt } from "../prompts";
 import { withSpinner } from "../spinner";
 import { localDeploy } from "./local-deploy";
+import { localDeployWatch } from "./local-watch";
 
 class DeploymentError extends Data.TaggedError("DeploymentError")<{
   message: string;
@@ -207,13 +209,25 @@ export const deploy = Command.make(
     verbose: Flag.Boolean("verbose").pipe(Flag.withDefault(false)),
     open: Flag.Boolean("open").pipe(Flag.withDefault(false)),
     service: Flag.String("service").pipe(Flag.optional),
+    watch: Flag.Boolean("watch").pipe(
+      Flag.withDescription(cliMessages.watch.description),
+      Flag.withDefault(false)
+    ),
   },
-  ({ verbose, open, service }) =>
+  ({ verbose, open, service, watch }) =>
     Effect.gen(function* () {
       const target = (yield* Effect.tryPromise(readConfig).pipe(
         Effect.withSpan("deploy.config")
       ))["local-target"];
       if (target !== undefined) {
+        if (watch) {
+          return yield* localDeployWatch(
+            target,
+            verbose,
+            open,
+            Option.getOrUndefined(service)
+          );
+        }
         return yield* localDeploy(
           target,
           verbose,
@@ -231,6 +245,11 @@ export const deploy = Command.make(
         return yield* new DeploymentError({
           message:
             "--open is only supported for local deployments. Select a local server with 'devver attach' first.",
+        });
+      }
+      if (watch) {
+        return yield* new DeploymentError({
+          message: cliMessages.watch.onlyLocal,
         });
       }
       const config = yield* Effect.try(() => readConfigFile());

@@ -120,4 +120,4 @@ The runtime only sees resolved values: `deployment/resources.ts` passes composit
 
 ## Where decisions live
 
-Decisions that bind this code are written here and in [AGENTS.md](./AGENTS.md). Everything still being decided — future contracts, research, release gates — lives in GitHub issues on `Devver-Inc/cli`, not in this repository. Public deployment URLs are issue #91; watch mode is #130 and #162.
+Decisions that bind this code are written here and in [AGENTS.md](./AGENTS.md). Everything still being decided — future contracts, research, release gates — lives in GitHub issues on `Devver-Inc/cli`, not in this repository. Public deployment URLs are issue #91; the configuration watch slice of watch mode shipped as `devver deploy --watch` (redeploys when the committed `.devver.yaml` changes), and the fuller live child watch mode remains #130 and #162.

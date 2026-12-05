@@ -143,6 +143,25 @@ async function body(url: string, headers: Record<string, string> = {}) {
   return { status: response.status, text: await response.text() };
 }
 
+async function waitUntil(
+  output: { text: string },
+  condition: (text: string) => boolean,
+  timeout: number,
+  description: string
+) {
+  const deadline = Date.now() + timeout;
+  while (!condition(output.text)) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Timed out waiting for ${description}. Watch output:\n${output.text}`
+      );
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, 200);
+    });
+  }
+}
+
 function isTcpAddress(
   address: string | AddressInfo | null
 ): address is AddressInfo {
@@ -819,3 +838,90 @@ test("merge creates a two-parent revision without changing either source checkou
     rmSync(ws.root, { recursive: true, force: true });
   }
 }, 180_000);
+
+test("deploy --watch redeploys when the committed .devver.yaml changes", async () => {
+  if (process.platform === "win32") {
+    return;
+  }
+  packagedTools();
+  const ws = workspace();
+  const source = checkout(ws.root);
+  const running = await foreground(ws.env, "watcher");
+  let watchChild: Bun.Subprocess<"ignore", "pipe", "pipe"> | undefined;
+  try {
+    expect((await ws.run(["attach", running.url])).status).toBe(0);
+    watchChild = Bun.spawn(["bun", "run", cli, "deploy", "--watch"], {
+      cwd: source.directory,
+      env: ws.env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const output = { text: "" };
+    for (const stream of [watchChild.stdout, watchChild.stderr]) {
+      void (async () => {
+        const reader = stream.getReader();
+        const decoder = new TextDecoder();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) {
+            return;
+          }
+          output.text += decoder.decode(value);
+        }
+      })();
+    }
+    await waitUntil(
+      output,
+      (text) => text.includes("Deployment ready"),
+      120_000,
+      "the first deployment"
+    );
+    const noteDeadline = Date.now() + 30_000;
+    while (!output.text.includes("has uncommitted changes")) {
+      if (Date.now() > noteDeadline) {
+        throw new Error(
+          `The watcher never reported the uncommitted .devver.yaml. Watch output:\n${output.text}`
+        );
+      }
+      writeFileSync(
+        join(source.directory, ".devver.yaml"),
+        "static:\n  directory: assets\n"
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+    }
+    writeFileSync(
+      join(source.directory, "assets", "index.html"),
+      "<h1>scoped site</h1>"
+    );
+    git(source.directory, "add", "-A");
+    git(source.directory, "commit", "-q", "-m", "scoped static config");
+    await waitUntil(
+      output,
+      (text) => (text.match(/Deployment ready/gu) ?? []).length >= 2,
+      180_000,
+      "the configuration redeploy"
+    );
+    const urls = [...output.text.matchAll(/App URL: (?<url>http:\S+)/gu)].map(
+      (match) => match.groups?.url ?? ""
+    );
+    expect(urls).toHaveLength(2);
+    const [first, scoped] = urls;
+    if (first === undefined || scoped === undefined) {
+      throw new Error("The watch output is missing an app URL");
+    }
+    expect((await body(scoped)).text).toBe("<h1>scoped site</h1>");
+    expect((await body(`${scoped}app.css`)).text).toBe("body{color:#0f0}");
+    expect((await body(first)).text).toBe("<h1>committed site</h1>");
+    const listing = (await body(`${running.url}/deployments`)).text;
+    expect((listing.match(/"status":"ready"/gu) ?? []).length).toBe(2);
+    expect(listing).toContain(source.commit);
+    expect(listing).toContain(git(source.directory, "rev-parse", "HEAD"));
+  } finally {
+    watchChild?.kill();
+    await watchChild?.exited;
+    await stop(running.child);
+    rmSync(ws.root, { recursive: true, force: true });
+  }
+}, 240_000);

@@ -59,5 +59,6 @@ export const localDeploy = (
       ) {
         yield* Console.log("  ⚠ Could not open the app URL in a browser.");
       }
+      return deployment;
     })
   );
