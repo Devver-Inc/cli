@@ -25,12 +25,13 @@ const FORCE_KILL_AFTER_MS = 10_000;
 const packageScripts = Schema.decodeUnknownSync(
   Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })
 );
-const packageManagers = new Set(["npm", "pnpm", "yarn", "bun"]);
+const packageManagers = new Set(["npm", "pnpm", "yarn", "bun", "aube"]);
 const lockfiles = new Map([
   ["npm", "package-lock.json"],
   ["pnpm", "pnpm-lock.yaml"],
   ["yarn", "yarn.lock"],
   ["bun", "bun.lock"],
+  ["aube", "aube-lock.yaml"],
 ]);
 
 export class ProcessPrepareFailure extends Data.TaggedError(
@@ -248,13 +249,13 @@ export const prepareProcess = (
       HOSTNAME: "127.0.0.1",
       PORT: String(port),
     };
-    const launched = yield* managedDevCommand(
-      yield* Effect.tryPromise({
-        try: async () => await packagedCommand(command),
-        catch: () => failed("The process executable is not available"),
-      }),
-      directory,
-      port
+    const launched = yield* managedDevCommand(command, directory, port).pipe(
+      Effect.flatMap((managed) =>
+        Effect.tryPromise({
+          try: async () => await packagedCommand(managed),
+          catch: () => failed("The process executable is not available"),
+        })
+      )
     );
     return {
       command:
