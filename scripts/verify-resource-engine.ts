@@ -47,7 +47,7 @@ const assert = (condition: boolean, message: string) => {
 
 interface RunResult {
   code: number | null;
-  signal: string | undefined;
+  signal: string | number | undefined;
   stdout: string;
   stderr: string;
 }

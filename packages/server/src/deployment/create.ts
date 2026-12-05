@@ -18,12 +18,12 @@ import { FetchHttpClient } from "effect/http";
 import { Workflow } from "effect/workflow";
 import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
-import type { EngineError } from "../../engine";
 import { DeployFailure } from "../api";
 import { DeploymentHost } from "../deployment-host";
 import type { HostService } from "../deployment-host";
 import { DeploymentStore } from "../deployment-store";
 import type { StoreService } from "../deployment-store";
+import type { EngineError } from "../engine/engine";
 import { InstanceDirectory } from "../instance-directory";
 import type { InstanceDirectoryService } from "../instance-directory";
 import { privateFile } from "../private-state";

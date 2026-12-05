@@ -15,7 +15,7 @@ import {
   readConfigFile,
   suggestedLocalConfig,
   writeConfigFile,
-} from "../packages/cli/config";
+} from "@devver-inc/cli";
 
 const roots: string[] = [];
 const fixture = (
@@ -83,6 +83,41 @@ test("Next.js with a dev script keeps its package manager in the recipe", async 
       run: "pnpm run dev",
     },
   });
+});
+
+test.each(["lockfile", "packageManager"] as const)(
+  "Aube %s produces a reviewed Vite recipe",
+  async (evidence) => {
+    const root = fixture({ vite: "1" }, { dev: "vite dev" });
+    if (evidence === "lockfile") {
+      writeFileSync(join(root, "aube-lock.yaml"), "lockfileVersion: '9.0'\n");
+    } else {
+      writeFileSync(
+        join(root, "package.json"),
+        JSON.stringify({
+          dependencies: { vite: "1" },
+          scripts: { dev: "vite dev" },
+          packageManager: "aube@2.8.5",
+        })
+      );
+    }
+    const detection = await detectProject(root);
+    expect(detection.projects[0]?.packageManager).toBe("aube");
+    expect(suggestedLocalConfig(detection)).toEqual({
+      process: { run: "aube run dev" },
+    });
+  }
+);
+
+test("Aube lockfile conflicts with another manager's lockfile", async () => {
+  const root = fixture({ vite: "1" }, { dev: "vite dev" });
+  writeFileSync(join(root, "aube-lock.yaml"), "lockfileVersion: '9.0'\n");
+  writeFileSync(join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+  const detection = await detectProject(root);
+  expect(detection.projects[0]?.packageManager).toBeUndefined();
+  expect(() => suggestedLocalConfig(detection)).toThrow(
+    "Devver couldn't determine how to run this project"
+  );
 });
 
 test("SvelteKit with a dev script keeps its npm command after review", async () => {

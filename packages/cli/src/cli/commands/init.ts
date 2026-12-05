@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { Cause, Console, Effect } from "effect";
 import { Command } from "effect/cli";
 
+import { cliMessages } from "../../core/messages/cli";
+import { errorMessages } from "../../core/messages/errors";
 import {
   InitAbortError,
   readConfigFile,
@@ -18,15 +20,19 @@ import { Prompt } from "../prompts";
 export const init = Command.make("init", {}, () =>
   Effect.gen(function* () {
     if ((yield* Effect.try(() => readConfigFile())) !== null) {
-      yield* Console.log("✓ Config file already exists (.devver.yaml)");
+      yield* Console.log(cliMessages.init.configExists);
       return;
     }
     const target = yield* Effect.tryPromise(readConfig);
     const detection = yield* Effect.tryPromise(async () => detectProject());
-    yield* Console.log("\nProject detection:");
+    yield* Console.log(cliMessages.init.detection);
     for (const project of detection.projects) {
       yield* Console.log(
-        `  ${project.root}: ${project.stack.framework ?? "unknown"} (${project.stack.category})`
+        cliMessages.init.project({
+          root: project.root,
+          framework: project.stack.framework,
+          category: project.stack.category,
+        })
       );
     }
     if (target["local-target"] === undefined) {
@@ -34,8 +40,8 @@ export const init = Command.make("init", {}, () =>
       return yield* new InitAbortError({
         message:
           target["cloud-target"] === true
-            ? "Devver can't generate cloud configuration yet. Create .devver.yaml manually. No config was written."
-            : "No target selected. Run 'devver attach <url>' to select a local server, then run 'devver init' again. No config was written.",
+            ? cliMessages.init.cloudUnsupported
+            : cliMessages.init.noTarget,
       });
     }
     const suggested = yield* Effect.try({
@@ -44,17 +50,20 @@ export const init = Command.make("init", {}, () =>
         error instanceof InitAbortError ? error : new Cause.UnknownError(error),
     });
     if ("process" in suggested) {
-      const run = yield* Prompt.input("Run command", suggested.process.run);
-      if (run === "Canceled") {
+      const run = yield* Prompt.input(
+        cliMessages.init.runCommand,
+        suggested.process.run
+      );
+      if (run === Prompt.cancelled) {
         // oxlint-disable-next-line typescript/consistent-return -- A failed Effect exits init before any write.
         return yield* new InitAbortError({
-          message: "Config creation cancelled. No config was written.",
+          message: cliMessages.init.cancelled,
         });
       }
       if (run.trim() === "") {
         // oxlint-disable-next-line typescript/consistent-return -- A failed Effect exits init before any write.
         return yield* new InitAbortError({
-          message: "A run command is required. No config was written.",
+          message: errorMessages.config.runRequired,
         });
       }
       const config = { process: { run } };
@@ -65,17 +74,19 @@ export const init = Command.make("init", {}, () =>
             ? error
             : new Cause.UnknownError(error),
       });
-      yield* Console.log(`\nFile to create: ${resolve(".devver.yaml")}\n`);
+      yield* Console.log(
+        cliMessages.init.fileToCreate({ path: resolve(".devver.yaml") })
+      );
       yield* Console.log(codeBlock(".devver.yaml", preview));
       yield* Console.log("");
       const confirmed = yield* Prompt.select({
-        message: "Create .devver.yaml?",
+        message: cliMessages.init.confirm,
         options: Prompt.Questions.YNOpts,
       });
-      if (confirmed !== "Yes") {
+      if (confirmed !== true) {
         // oxlint-disable-next-line typescript/consistent-return -- A failed Effect exits init before any write.
         return yield* new InitAbortError({
-          message: "Config creation cancelled. No config was written.",
+          message: cliMessages.init.cancelled,
         });
       }
       yield* Effect.try({
@@ -99,8 +110,4 @@ export const init = Command.make("init", {}, () =>
       });
     }
   })
-).pipe(
-  Command.withDescription(
-    "Detect the project and write local deployment configuration"
-  )
-);
+).pipe(Command.withDescription(cliMessages.init.description));

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { visibleDeployments } from "../packages/cli/tui";
+import { visibleDeployments } from "@devver-inc/cli/tui";
 
 const deployments = [
   {

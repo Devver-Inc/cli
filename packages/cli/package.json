@@ -1,6 +1,6 @@
 {
   "name": "@devver-inc/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
   "description": "Deploy and try your app in seconds",
   "keywords": [
@@ -26,6 +26,11 @@
     "README.md"
   ],
   "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./tui": "./tui.ts",
+    "./windows-supervision": "./windows-supervision.ts"
+  },
   "publishConfig": {
     "access": "public"
   },
@@ -39,8 +44,6 @@
     "@clack/prompts": "^1.9.0",
     "@effect/platform-node": "4.2.0",
     "@effect/platform-node-shared": "4.2.0",
-    "@flystorage/file-storage": "^1.2.2",
-    "@flystorage/local-fs": "^1.2.0",
     "@logto/node": "^4.0.2",
     "@opentui/core": "0.9.12",
     "@opentui/react": "0.9.12",
@@ -48,13 +51,13 @@
     "@types/js-yaml": "^4.0.9",
     "@types/react": "^19.3.3",
     "effect": "4.2.0",
-    "js-yaml": "^4.1.1",
-    "ultracite": "^8.3.2",
+    "js-yaml": "^4.3.2",
+    "ultracite": "^7.1.5",
     "web-tree-sitter": "0.27.2",
     "xdg-basedir": "^5.1.0"
   },
   "optionalDependencies": {
-    "@devver-inc/cli-darwin-arm64": "0.1.0",
-    "@devver-inc/cli-linux-x64": "0.1.0"
+    "@devver-inc/cli-darwin-arm64": "0.2.0",
+    "@devver-inc/cli-linux-x64": "0.2.0"
   }
 }

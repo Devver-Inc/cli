@@ -109,9 +109,28 @@ See [AGENTS.md](AGENTS.md) for the CLI/server architecture, [packages/README.md]
 | Nightly | `npm install -g @devver-inc/cli@nightly` | Builds from `develop`, including apps and linked services |
 | Preview | `npm install -g @devver-inc/cli@dev` | Opt-in development build |
 
-The npm package installs the native executable for your platform. **Node is needed to install it, not to run `devver` or its packaged server; Bun is not needed at runtime either.** Supported native packages are macOS Apple Silicon and Linux x64. Windows releases are paused pending runtime verification. Local static serving bundles its tools, so server startup does not download them.
+To use stable and nightly side by side, install them under separate prefixes so their `devver` commands do not overwrite each other:
 
-Standalone binaries are available from [GitHub Releases](https://github.com/Devver-Inc/cli/releases). Keep each CLI with its matching versioned server. To update a supported global npm install, run `devver --update`; Homebrew stable installs use `brew update && brew upgrade devver-cli`. Source builds and standalone downloads do not self-update. Existing supervised local servers retain their pinned binaries after a CLI update.
+```sh
+npm install --prefix "$HOME/.local/devver-latest" @devver-inc/cli@latest
+npm install --prefix "$HOME/.local/devver-nightly" @devver-inc/cli@nightly
+
+"$HOME/.local/devver-latest/node_modules/.bin/devver" --version
+"$HOME/.local/devver-nightly/node_modules/.bin/devver" --version
+```
+
+Optional zsh aliases for `~/.zshrc`:
+
+```sh
+alias dvr='"$HOME/.local/devver-latest/node_modules/.bin/devver"'
+alias dvrn='"$HOME/.local/devver-nightly/node_modules/.bin/devver"'
+```
+
+Run the corresponding `npm install --prefix ...` command again to update either channel. These installs do not support `devver update`.
+
+The npm package installs the native executable for your platform. **Node is needed to install it, not to run `devver` or its packaged server; Bun is not needed at runtime either.** Supported native packages are macOS Apple Silicon (macOS 14+) and Linux x64. Windows releases are paused pending runtime verification. Local static serving bundles its tools, so server startup does not download them.
+
+Standalone binaries are available from [GitHub Releases](https://github.com/Devver-Inc/cli/releases). Keep each CLI with its matching versioned server. To update a supported global npm install, run `devver update`; Homebrew stable installs use `brew update && brew upgrade devver-cli`. Source builds and standalone downloads do not self-update. Existing supervised local servers retain their pinned binaries after a CLI update.
 
 ### Shell completions
 
@@ -158,6 +177,12 @@ bun test             # full test suite
 ```
 
 `bun run build` produces standalone CLI and server executables. For a disposable local-server test, use `mise run dev-local`. Every PR needs a Changeset: `mise run bump` for a release change, or `mise run no-release` for a change without a bump. The root package version is the committed baseline; pending Changesets on `develop` determine the next planned version.
+
+### Authentication environments
+
+The CLI uses production Logto by default. Set `DEVVER_LOGTO_ENDPOINT=https://auth.dev.devver.app` to use the registered dev CLI application. `DEVVER_LOGTO_APP_ID` overrides the app ID and is required for other endpoints. The application must allow `http://localhost:9999/callback`. Sessions and selected organizations are isolated by endpoint and app ID; the default production session keeps its existing location.
+
+For the hosted tunnel development environment, use `https://auth.dev.devver.app` and its registered interactive CLI app ID. `DEVVER_SHARE_API` selects the share API origin and defaults to `https://share.dev.devver.app`; its Logto resource is that origin plus `/api`. A custom Logto endpoint or an explicit `DEVVER_SHARE_API` enables requesting that resource during login. Default production login keeps its existing resource list. These origins must use HTTPS and cannot include credentials, paths, queries, or fragments. Changing the share API does not change the selected local or cloud deployment target.
 
 `develop` carries nightly builds; `main` carries stable releases. A maintainer runs the **Release** workflow on `main` with an empty tag field to version, test, tag, and publish a new stable release. To resume a failed publish after tagging, rerun it with the existing `v*` tag. Merge its release commit back into `develop` before the next nightly. See [the release workflow](.github/workflows/release.yml) for the exact steps and [AGENTS.md](AGENTS.md) for project conventions.
 

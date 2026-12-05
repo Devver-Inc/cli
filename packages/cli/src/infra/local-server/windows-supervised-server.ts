@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import pkg from "../../../../../package.json" with { type: "json" };
-import { instanceParent, loadInstance } from "../../../../server/identity";
 import {
+  instanceParent,
+  loadInstance,
   verifyWindowsPrivate,
   windowsPrivateDirectories,
-} from "../../../../server/windows-acl";
+} from "@devver/server";
+
+import pkg from "../../../../../package.json" with { type: "json" };
 import { execute } from "../util/exec";
 import { isAlreadyExists } from "../util/fs-errors";
 import { availablePort } from "./loopback";

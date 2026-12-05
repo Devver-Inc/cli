@@ -19,7 +19,7 @@ import pkg from "../package.json" with { type: "json" };
 
 const repo = join(import.meta.dir, "..");
 const cli = join(repo, "packages", "cli", "src", "cli", "index.ts");
-const server = join(repo, "packages", "server", "src", "index.ts");
+const server = join(repo, "packages", "server", "src", "main.ts");
 const CONTROL_URL = /^http:\/\/127\.0\.0\.1:\d+\/api\/v1$/u;
 const APP_URL =
   /App URL: (?<url>http:\/\/(?<id>[0-9a-f-]{36})\.(?<project>[a-z0-9-]+)\.localhost:(?<port>\d+)\/)/u;
@@ -489,7 +489,7 @@ test("an unusable Aube lock falls back to the project's npm install", async () =
   }
 }, 180_000);
 
-test("two Vite development deployments use their reserved ports without a build", async () => {
+test("two Aube Vite deployments use their reserved ports without a build", async () => {
   if (process.platform === "win32") {
     return;
   }
@@ -505,7 +505,10 @@ test("two Vite development deployments use their reserved ports without a build"
     })
   );
   writeFileSync(join(source, "index.html"), "<h1>first Vite deployment</h1>");
-  writeFileSync(join(source, ".devver.yaml"), "process:\n  run: npm run dev\n");
+  writeFileSync(
+    join(source, ".devver.yaml"),
+    "process:\n  run: aube run dev\n"
+  );
   git(source, "init", "-q", "-b", "main");
   git(source, "add", ".");
   git(source, "commit", "-q", "-m", "first Vite deployment");

@@ -1,6 +1,6 @@
 {
   "name": "devver-workspace",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Deploy and try your app in seconds",
   "keywords": [
@@ -47,8 +47,11 @@
     "@types/react": "^19.3.3",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
-    "oxlint-tsgolint": "^7.0.2003",
+    "oxlint-tsgolint": "^7.0.2009",
     "typescript": "7.0.2",
-    "ultracite": "^8.3.2"
+    "ultracite": "^7.12.4"
+  },
+  "patchedDependencies": {
+    "@opentunnel/client@0.6.1": "patches/@opentunnel%2Fclient@0.6.1.patch"
   }
 }

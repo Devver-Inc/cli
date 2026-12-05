@@ -8,7 +8,6 @@ import type { SchemaError } from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
-import type { EngineError } from "../engine";
 import { DeployFailure, MergeRejected } from "./api";
 import type { DeploymentResponse } from "./api";
 import {
@@ -44,6 +43,7 @@ import {
 import type { EnginesService } from "./deployment/resources";
 import { specificationOf, withDefaultIntent } from "./deployment/specification";
 import type { DeploymentSpecification } from "./deployment/specification";
+import type { EngineError } from "./engine/engine";
 import { Git, gitFailureFor, openGit } from "./git-source";
 import type { GitService } from "./git-source";
 import {
@@ -52,6 +52,8 @@ import {
 } from "./instance-directory";
 import type { InstanceDirectoryService } from "./instance-directory";
 import { packagedToolsDirectory } from "./packaged-tools";
+import { Publications, PublishFailure } from "./tunnel-server";
+import type { PublicationsService } from "./tunnel-server";
 
 export type DeploymentOperationFailure =
   | DeployFailure
@@ -189,6 +191,21 @@ export interface DeploymentsService {
     DeployFailure | SchemaError | SqlError,
     ChildProcessSpawner
   >;
+  readonly publish: (
+    deploymentId: string,
+    shareToken?: string
+  ) => Effect.Effect<
+    { readonly url: string },
+    DeploymentOperationFailure,
+    ChildProcessSpawner
+  >;
+  readonly unpublish: (
+    deploymentId: string
+  ) => Effect.Effect<
+    { readonly unpublished: boolean },
+    DeploymentOperationFailure,
+    ChildProcessSpawner
+  >;
   readonly rename: (
     deploymentId: string,
     displayName: string
@@ -231,6 +248,7 @@ export const deploymentsLayer: Layer.Layer<
   | InstanceDirectoryService
   | ChildProcessSpawner
   | WorkflowEngine
+  | PublicationsService
 > = Layer.effect(
   Deployments,
   Effect.gen(function* () {
@@ -240,7 +258,8 @@ export const deploymentsLayer: Layer.Layer<
     const host = yield* DeploymentHost;
     const engines = yield* Engines;
     const durable = yield* DeploymentCreate;
-    const unpublish = (deploymentId: string) => host.withdraw(deploymentId);
+    const publications = yield* Publications;
+    const stopDaemon = (deploymentId: string) => host.withdraw(deploymentId);
     const destroy = destroyDeployment({ engines, git, host });
     const appPort = yield* store.appPort.pipe(
       Effect.mapError(() => startupError())
@@ -277,10 +296,8 @@ export const deploymentsLayer: Layer.Layer<
               .pipe(Effect.mapError(deployFailureOf))
         )
       ).pipe(
-        Effect.onExit((exit) =>
-          Exit.isSuccess(exit)
-            ? Effect.void
-            : unpublish(deployment.deploymentId)
+        Effect.onError(() =>
+          Effect.ignore(publications.unpublish(deployment.deploymentId))
         )
       );
 
@@ -320,6 +337,7 @@ export const deploymentsLayer: Layer.Layer<
             ? Effect.void
             : Effect.gen(function* () {
                 yield* durable.interrupt(target);
+                yield* Effect.ignore(publications.unpublish(deploymentId));
                 yield* store
                   .beginRemoval(deploymentId)
                   .pipe(Effect.mapError(compositionFailure));
@@ -458,7 +476,7 @@ export const deploymentsLayer: Layer.Layer<
       }
       const subjects = yield* git.subjectsOf(deployments);
       return yield* Effect.forEach(
-        statusRows(deployments, subjects, host.url),
+        statusRows(deployments, subjects, host.url, publications.publicUrl),
         (row) =>
           Effect.gen(function* () {
             const composition = yield* store.readComposition(row.deploymentId);
@@ -485,6 +503,7 @@ export const deploymentsLayer: Layer.Layer<
         yield* store
           .beginRemoval(deploymentId)
           .pipe(Effect.mapError(compositionFailure));
+        yield* Effect.ignore(publications.unpublish(deploymentId));
         if (deployment.lifecycle === "workflow") {
           yield* durable.interrupt(targetOf(deployment));
         }
@@ -540,7 +559,7 @@ export const deploymentsLayer: Layer.Layer<
       }
       for (const deployment of ordered) {
         if (deployment.status === "ready") {
-          yield* unpublish(deployment.deploymentId);
+          yield* stopDaemon(deployment.deploymentId);
           yield* restoreLive(deployment);
         }
       }
@@ -551,7 +570,7 @@ export const deploymentsLayer: Layer.Layer<
         }
         if (status === "preparing") {
           if (deployment.lifecycle !== "workflow") {
-            yield* unpublish(deploymentId);
+            yield* stopDaemon(deploymentId);
             yield* Effect.orDie(store.markDegraded(deploymentId, "server"));
             continue;
           }
@@ -575,6 +594,36 @@ export const deploymentsLayer: Layer.Layer<
       deploy,
       merge,
       statuses,
+      publish: (deploymentId: string, shareToken?: string) =>
+        publications.publish(deploymentId, shareToken).pipe(
+          Effect.mapError((error): DeploymentOperationFailure =>
+            error instanceof PublishFailure
+              ? new DeployFailure({
+                  stage: "server",
+                  message: `publish: ${error.message}`,
+                })
+              : new DeployFailure({
+                  stage: "server",
+                  message: "server: the deployment could not be published",
+                })
+          ),
+          Effect.map((url) => ({ url }))
+        ),
+      unpublish: (deploymentId: string) =>
+        publications.unpublish(deploymentId).pipe(
+          Effect.mapError((error): DeploymentOperationFailure =>
+            error instanceof PublishFailure
+              ? new DeployFailure({
+                  stage: "server",
+                  message: `unpublish: ${error.message}`,
+                })
+              : new DeployFailure({
+                  stage: "server",
+                  message: "server: the deployment could not be unpublished",
+                })
+          ),
+          Effect.map(() => ({ unpublished: true }))
+        ),
       remove,
       removeService: (serviceId: string) =>
         store

@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test";
 
-import { Effect, Layer, Schema } from "effect";
-
 import {
   ApiBaseUrl,
   ApiClient,
   ApiClientLayer,
   AuthToken,
-} from "../packages/cli/http";
+} from "@devver-inc/cli";
+import { Effect, Layer, Schema } from "effect";
 
 test("a scoped API client uses the current token after an organization switch", async () => {
   const headers: (string | null)[] = [];

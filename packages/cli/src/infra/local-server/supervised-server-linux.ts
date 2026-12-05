@@ -3,8 +3,9 @@ import { mkdir, open, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { instanceParent, loadInstance } from "@devver/server";
+
 import pkg from "../../../../../package.json" with { type: "json" };
-import { instanceParent, loadInstance } from "../../../../server/identity";
 import { execute } from "../util/exec";
 import { isAlreadyExists } from "../util/fs-errors";
 import { availablePort } from "./loopback";
@@ -89,6 +90,10 @@ export async function create(name: string) {
       ...(process.env.PATH === undefined
         ? []
         : [`--setenv=PATH=${process.env.PATH}`]),
+      ...(process.env.DEVVER_SHARE_API === undefined ||
+      process.env.DEVVER_SHARE_API === ""
+        ? []
+        : [`--setenv=DEVVER_SHARE_API=${process.env.DEVVER_SHARE_API}`]),
       "--",
       pinned.command,
       ...pinned.args,

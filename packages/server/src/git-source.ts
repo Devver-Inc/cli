@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, realpath, rm } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 
 import { Context, Data, Effect, RcMap, Semaphore } from "effect";
 import type { Scope } from "effect";
@@ -259,10 +259,9 @@ const addWorktree = (options: {
     const worktree = join(options.worktrees, options.deploymentId);
     const present = yield* fsStep(
       async () =>
-        await lstat(worktree).then(
-          () => true,
-          () => false
-        )
+        await lstat(worktree)
+          .then(() => true)
+          .catch(() => false)
     );
     if (present) {
       yield* removeWorktree(options.bare, worktree);
@@ -335,6 +334,10 @@ export interface GitService {
     path: string,
     source?: string
   ) => Effect.Effect<string | null, GitFailure, ChildProcessSpawner>;
+  readonly committedPathExists: (
+    checkout: string,
+    path: string
+  ) => Effect.Effect<boolean, never, ChildProcessSpawner>;
   readonly removeWorktree: (
     repositoryId: string,
     worktree: string
@@ -507,20 +510,15 @@ export const openGit = (options: {
               const bare = bareRepository(options.repositories, repositoryId);
               const present = yield* fsStep(
                 async () =>
-                  await lstat(worktree).then(
-                    () => true,
-                    () => false
-                  )
+                  await lstat(worktree)
+                    .then(() => true)
+                    .catch(() => false)
               );
               if (!present) {
                 return { present: false } as const;
               }
               const absolute = yield* fsStep(
-                async () =>
-                  await realpath(worktree).then(
-                    (real) => real,
-                    () => worktree
-                  )
+                async () => await realpath(worktree).catch(() => worktree)
               );
               const registered = yield* git(bare, "worktree list", [
                 "worktree",
@@ -601,6 +599,15 @@ export const openGit = (options: {
               source
             )
           )
+        ),
+      committedPathExists: (checkout, path) =>
+        git(checkout, "cat-file", [
+          "cat-file",
+          "-e",
+          `HEAD:${relative(checkout, path).replaceAll("\\", "/")}`,
+        ]).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false)
         ),
       removeWorktree: (repositoryId, worktree) =>
         withinRepository(

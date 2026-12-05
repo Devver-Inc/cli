@@ -2,9 +2,6 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Effect, Schema } from "effect";
-import type { Json } from "effect/Schema";
-
 import {
   EngineBusyError,
   EngineOperationError,
@@ -12,13 +9,15 @@ import {
   EngineTeardownRefusal,
   EngineValidationError,
   openResourceEngine,
-} from "../packages/server/engine";
+} from "@devver/server";
 import type {
   EngineError,
   ResourceDeclaration,
   ResourceEngine,
   ResourceProvider,
-} from "../packages/server/engine";
+} from "@devver/server";
+import { Effect, Schema } from "effect";
+import type { Json } from "effect/Schema";
 
 const nonEmptyText = Schema.String.check(Schema.isNonEmpty());
 const [rawMode, rawJournal, rawWork, ...rest] = process.argv.slice(2);

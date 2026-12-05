@@ -61,6 +61,7 @@ export const DeploymentStatuses = Schema.Array(
     status: Schema.Literals(["preparing", "ready", "failed", "degraded"]),
     stage: Schema.NullOr(DeployStageSchema),
     url: Schema.NullOr(Schema.String),
+    publicUrl: Schema.NullOr(Schema.String),
     appId: Schema.optional(DeploymentId),
     appName: Schema.optional(CompositionNameSchema),
     serviceId: Schema.optional(DeploymentId),
@@ -77,7 +78,10 @@ export const DeploymentStatuses = Schema.Array(
 );
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.Error builds the error class at this contract boundary; it is not a throw.
-export class DeployFailure extends Schema.Error<DeployFailure>("DeployFailure")(
+export class DeployFailure extends Schema.Error<
+  DeployFailure,
+  { readonly brand: unique symbol }
+>("DeployFailure")(
   {
     _tag: Schema.tag("DeployFailure"),
     stage: DeployStageSchema,
@@ -87,15 +91,19 @@ export class DeployFailure extends Schema.Error<DeployFailure>("DeployFailure")(
 ) {}
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.Error declares a typed HTTP error.
-export class DeploymentNotFound extends Schema.Error<DeploymentNotFound>(
-  "DeploymentNotFound"
-)(
+export class DeploymentNotFound extends Schema.Error<
+  DeploymentNotFound,
+  { readonly brand: unique symbol }
+>("DeploymentNotFound")(
   { _tag: Schema.tag("DeploymentNotFound"), message: Schema.String },
   { httpApiStatus: 404 }
 ) {}
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.Error declares a typed HTTP error.
-export class MergeRejected extends Schema.Error<MergeRejected>("MergeRejected")(
+export class MergeRejected extends Schema.Error<
+  MergeRejected,
+  { readonly brand: unique symbol }
+>("MergeRejected")(
   { _tag: Schema.tag("MergeRejected"), message: Schema.String },
   { httpApiStatus: 400 }
 ) {}
@@ -182,6 +190,27 @@ export const api = HttpApi.make("DevverControl")
           ),
           error: DeployFailure,
         })
+      )
+      .add(
+        HttpApiEndpoint.post("publish", "/deployments/:deploymentId/public", {
+          params: Schema.Struct({ deploymentId: DeploymentId }),
+          payload: Schema.Struct({
+            shareToken: Schema.optional(Schema.String),
+          }),
+          success: Schema.Struct({ url: Schema.String }),
+          error: [DeploymentNotFound, DeployFailure],
+        })
+      )
+      .add(
+        HttpApiEndpoint.delete(
+          "unpublish",
+          "/deployments/:deploymentId/public",
+          {
+            params: Schema.Struct({ deploymentId: DeploymentId }),
+            success: Schema.Struct({ unpublished: Schema.Boolean }),
+            error: [DeploymentNotFound, DeployFailure],
+          }
+        )
       )
       .add(
         HttpApiEndpoint.get("list", "/deployments", {

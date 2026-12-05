@@ -2,10 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect } from "effect";
-
-import { serveCallback } from "../../packages/cli/auth";
-import { getCurrentBranch } from "../../packages/cli/git";
+import { getCurrentBranch, Git, serveCallback } from "@devver-inc/cli";
+import { NodeServices } from "@effect/platform-node";
+import { Effect, Layer } from "effect";
 
 const reachable = async (host: string) => {
   try {
@@ -44,7 +43,7 @@ const rejected = Effect.gen(function* () {
     return response.status;
   });
   const message = yield* completed.pipe(
-    Effect.map(() => null),
+    Effect.as(null),
     Effect.catchCause((cause) => Effect.succeed(String(cause)))
   );
   return { status, message };
@@ -55,7 +54,11 @@ const gitFailure = async () => {
   const previous = process.cwd();
   process.chdir(root);
   try {
-    await Effect.runPromise(getCurrentBranch);
+    await Effect.runPromise(
+      getCurrentBranch.pipe(
+        Effect.provide(Git.layer.pipe(Layer.provideMerge(NodeServices.layer)))
+      )
+    );
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);

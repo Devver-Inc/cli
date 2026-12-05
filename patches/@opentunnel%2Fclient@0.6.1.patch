@@ -1,0 +1,73 @@
+diff --git a/dist/effect/api.d.ts b/dist/effect/api.d.ts
+index 95b0ea93d61f0397155d33f405bd6f97a7ebea0e..605568a85ccc695fc50a4fbd436f72cafbe98625 100644
+--- a/dist/effect/api.d.ts
++++ b/dist/effect/api.d.ts
+@@ -21,6 +21,7 @@ export declare class OpenTunnelApiClient extends OpenTunnelApiClient_base {
+     /** `fetch` replaces the runtime's for API calls, as a proxy needs on some runtimes. */
+     static layer(options: {
+         readonly api: URL | string;
++        readonly authToken?: string;
+         readonly fetch?: typeof globalThis.fetch;
+     }): Layer.Layer<OpenTunnelApiClient, never, never>;
+ }
+diff --git a/dist/effect/api.js b/dist/effect/api.js
+index fa879487efff4fb016ac7773526ad1aa4a73bef8..a7e4ce2c5863f70de842c84f6059bcd0676e7831 100644
+--- a/dist/effect/api.js
++++ b/dist/effect/api.js
+@@ -54,7 +54,7 @@ export class OpenTunnelApiClient extends Context.Service()("@opentunnel/client/O
+     /** `fetch` replaces the runtime's for API calls, as a proxy needs on some runtimes. */
+     static layer(options) {
+         return Layer.effect(OpenTunnelApiClient, Effect.gen(function* () {
+-            const httpClient = (yield* HttpClient.HttpClient).pipe(HttpClient.mapRequest(HttpClientRequest.setHeader("user-agent", USER_AGENT)), withRetries);
++            const httpClient = (yield* HttpClient.HttpClient).pipe(HttpClient.mapRequest(HttpClientRequest.setHeader("user-agent", USER_AGENT)), HttpClient.mapRequest((request) => options.authToken !== undefined && request.method === "POST" && new URL(request.url, options.api).pathname === "/api/tunnel" ? HttpClientRequest.bearerToken(request, options.authToken) : request), withRetries);
+             const client = yield* HttpApiClient.makeWith(Api, {
+                 baseUrl: options.api,
+                 httpClient,
+diff --git a/dist/effect/client.d.ts b/dist/effect/client.d.ts
+index d5dcbe0140f9bab7be97be30dd4c794093b696e4..7608461870db2b7e7e623d78803930a6391e88b8 100644
+--- a/dist/effect/client.d.ts
++++ b/dist/effect/client.d.ts
+@@ -5,6 +5,7 @@ import type { OpenTunnelEffectClient } from "./types.js";
+ export declare const describeApiError: (cause: unknown) => string | undefined;
+ export interface OpenTunnelClientOptions {
+     readonly api?: URL | string;
++    readonly authToken?: string;
+     readonly storage?: Storage;
+     /**
+      * An `http://` or `https://` proxy URL (credentials as userinfo) for the API
+diff --git a/dist/effect/client.js b/dist/effect/client.js
+index b3dde09a62fbecc10590d1946419cf2c6381571c..c1333858e069d3fcef677afdeeee46d34c7ae87f 100644
+--- a/dist/effect/client.js
++++ b/dist/effect/client.js
+@@ -286,6 +286,7 @@ export class OpenTunnelClient extends Context.Service()("@opentunnel/client/Open
+             return client;
+         })).pipe(Layer.provide(OpenTunnelApiClient.layer({
+             api: options.api ?? "https://opentunnel.xyz",
++            ...(options.authToken === undefined ? {} : { authToken: options.authToken }),
+             ...(transport.fetch ? { fetch: transport.fetch } : {}),
+         })));
+     }
+diff --git a/dist/promise/client.d.ts b/dist/promise/client.d.ts
+index d1f1235a58e4085604828a8a7a302b44b2267cc9..bca16a9adadea92d7f8e03f45c8a359247bc293c 100644
+--- a/dist/promise/client.d.ts
++++ b/dist/promise/client.d.ts
+@@ -2,6 +2,7 @@ import type { OpenTunnelClientEvent, OpenTunnelConnectOptions, OpenTunnelIdentit
+ import { type OpenTunnelStorage } from "./storage.js";
+ export interface OpenTunnelClientOptions {
+     readonly api?: URL | string;
++    readonly authToken?: string;
+     readonly store?: OpenTunnelStorage;
+     /**
+      * An `http://` or `https://` proxy URL (credentials as userinfo) for the API
+diff --git a/dist/promise/client.js b/dist/promise/client.js
+index b6baac14aaca4e410b673a75b0a3d03bc19a2a34..41359e626055d9a4b323d00b8f575f178c09f0d4 100644
+--- a/dist/promise/client.js
++++ b/dist/promise/client.js
+@@ -4,6 +4,7 @@ import { toEffectStorage } from "./storage.js";
+ export function create(options = {}) {
+     const effectOptions = {
+         api: options.api,
++        ...(options.authToken === undefined ? {} : { authToken: options.authToken }),
+         ...(options.proxy === undefined ? {} : { proxy: options.proxy }),
+         ...(options.store ? { storage: toEffectStorage(options.store) } : {}),
+     };

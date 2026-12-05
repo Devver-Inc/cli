@@ -1,5 +1,6 @@
 import type React from "react";
 
+import { tuiMessages } from "../../core/messages/tui";
 import { theme } from "../theme";
 
 export function ListPlaceholder({
@@ -12,22 +13,13 @@ export function ListPlaceholder({
   readonly repositoryId: string | undefined;
 }): React.ReactNode {
   if (kind === "loading") {
-    return <text fg={theme.muted}>Loading deployments…</text>;
+    return <text fg={theme.muted}>{tuiMessages.deployments.loading}</text>;
   }
   if (kind === "failed") {
-    return (
-      <text fg={theme.rose}>
-        Could not load deployments from this server. Run devver server status.
-      </text>
-    );
+    return <text fg={theme.rose}>{tuiMessages.deployments.failed}</text>;
   }
   if (kind === "unsupported") {
-    return (
-      <text fg={theme.muted}>
-        Deployment listing is unavailable on this server. Use a server created
-        with a current build.
-      </text>
-    );
+    return <text fg={theme.muted}>{tuiMessages.deployments.unsupported}</text>;
   }
   if (!empty) {
     return null;
@@ -35,8 +27,8 @@ export function ListPlaceholder({
   return (
     <text fg={theme.muted}>
       {repositoryId === undefined
-        ? "No deployments on this server. Run devver deploy from a Git checkout."
-        : "No deployments for this repository. Run devver deploy here."}
+        ? tuiMessages.deployments.emptyServer
+        : tuiMessages.deployments.emptyRepository}
     </text>
   );
 }

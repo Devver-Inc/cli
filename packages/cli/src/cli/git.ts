@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { Console, Data, Effect, Option, Runtime } from "effect";
 
-import { Console, Data, Effect, Runtime } from "effect";
-
+import { cliMessages } from "../core/messages/cli";
+import { errorMessages } from "../core/messages/errors";
+import { Git } from "../infra/git";
 import { Prompt } from "./prompts";
 
 export class DeployAbortError extends Data.TaggedError("DeployAbortError")<{
@@ -10,239 +11,135 @@ export class DeployAbortError extends Data.TaggedError("DeployAbortError")<{
   [Runtime.errorReported] = true;
 }
 
-const commitHash = /^[a-f0-9]{40,64}$/iu;
-const aheadBehind = /^(?<ahead>\d+)\s+(?<behind>\d+)$/u;
-
-const git = (...args: string[]) =>
-  Effect.tryPromise({
-    try: async (signal) =>
-      await new Promise<{
-        code: number | null;
-        stdout: string;
-        stderr: string;
-      }>((resolve, reject) => {
-        const child = spawn("git", args, {
-          cwd: process.cwd(),
-          env: { ...process.env, LC_ALL: "C" },
-          signal,
-        });
-        const stdout: Buffer[] = [];
-        const stderr: Buffer[] = [];
-        child.stdout.on("data", (chunk: Buffer) => {
-          stdout.push(chunk);
-        });
-        child.stderr.on("data", (chunk: Buffer) => {
-          stderr.push(chunk);
-        });
-        child.once("error", reject);
-        child.once("close", (code) => {
-          resolve({
-            code,
-            stdout: Buffer.concat(stdout).toString("utf-8").trim(),
-            stderr: Buffer.concat(stderr).toString("utf-8").trim(),
-          });
-        });
-      }),
-    catch: () =>
-      new DeployAbortError({ message: "Git subprocess could not start" }),
-  });
-
-const requireSuccess = (command: string, ...args: string[]) =>
-  Effect.gen(function* () {
-    const result = yield* git(...args);
-    if (result.code !== 0) {
-      return yield* new DeployAbortError({
-        message: `Git ${command} failed (exit ${result.code ?? "signal"})`,
-      });
-    }
-    return result.stdout;
-  });
+const abort = (error: { readonly message: string }) =>
+  new DeployAbortError({ message: error.message });
 
 export const checkForGitRepo = Effect.gen(function* () {
-  const result = yield* git("rev-parse", "--is-inside-work-tree");
-  if (result.code !== 0) {
-    if (!result.stderr.includes("not a git repository")) {
-      return yield* new DeployAbortError({
-        message: `Git rev-parse failed (exit ${result.code ?? "signal"})`,
-      });
-    }
-    yield* Console.log("✗ No git repository found in current directory");
-    const initialize = yield* Prompt.select({
-      message: "Would you like to initialize a git repository?",
-      options: Prompt.Questions.YNOpts,
-    });
-    if (initialize !== "Yes") {
-      return yield* new DeployAbortError({
-        message: "Deployment requires a git repository. Aborting.",
-      });
-    }
-    yield* requireSuccess("init", "init");
-    yield* Console.log("  ✓ Git repository initialized");
-  } else if (result.stdout !== "true") {
-    return yield* new DeployAbortError({
-      message: "Current directory is not inside a Git work tree",
-    });
-  }
-
-  const head = yield* git("rev-parse", "--verify", "HEAD");
-  if (head.code !== 0) {
-    if (!head.stderr.includes("Needed a single revision")) {
-      return yield* new DeployAbortError({
-        message: `Git rev-parse HEAD failed (exit ${head.code ?? "signal"})`,
-      });
-    }
-    yield* Console.log("✗ No commits found in this repository");
-    const commit = yield* Prompt.select({
-      message: "Would you like to create an initial commit?",
-      options: Prompt.Questions.YNOpts,
-    });
-    if (commit !== "Yes") {
-      return yield* new DeployAbortError({
-        message: "Deployment requires at least one commit. Aborting.",
-      });
-    }
-    yield* requireSuccess("add", "add", ".");
-    yield* requireSuccess("commit", "commit", "-m", "Initial commit");
-    yield* Console.log("  ✓ Initial commit created");
-  } else if (head.stdout === "") {
-    return yield* new DeployAbortError({
-      message: "Git rev-parse HEAD returned an empty commit",
-    });
-  }
-  return undefined;
-});
+  const git = yield* Git;
+  const cwd = process.cwd();
+  yield* git.repositoryRoot(cwd).pipe(
+    Effect.catchIf(
+      (error) => error.reason === "missing-repository",
+      () =>
+        Effect.gen(function* () {
+          yield* Console.log(cliMessages.git.noRepository);
+          const initialize = yield* Prompt.select({
+            message: cliMessages.git.initialize,
+            options: Prompt.Questions.YNOpts,
+          });
+          if (initialize !== true) {
+            return yield* new DeployAbortError({
+              message: errorMessages.git.repositoryRequired,
+            });
+          }
+          yield* git.initialize(cwd);
+          yield* Console.log(cliMessages.git.initialized);
+          return undefined;
+        })
+    )
+  );
+  yield* git.currentCommit(cwd).pipe(
+    Effect.catchIf(
+      (error) => error.reason === "unborn-head",
+      () =>
+        Effect.gen(function* () {
+          yield* Console.log(cliMessages.git.noCommits);
+          const commit = yield* Prompt.select({
+            message: cliMessages.git.initialCommit,
+            options: Prompt.Questions.YNOpts,
+          });
+          if (commit !== true) {
+            return yield* new DeployAbortError({
+              message: errorMessages.git.commitRequired,
+            });
+          }
+          yield* git.stageAll(cwd);
+          yield* git.initialCommit(cwd);
+          yield* Console.log(cliMessages.git.committed);
+          return undefined;
+        })
+    )
+  );
+}).pipe(Effect.mapError(abort));
 
 export const getCurrentBranch = Effect.gen(function* () {
-  const branch = yield* requireSuccess(
-    "rev-parse branch",
-    "rev-parse",
-    "--abbrev-ref",
-    "HEAD"
-  );
-  if (branch === "" || branch === "HEAD") {
-    return yield* new DeployAbortError({
-      message: "Cannot deploy without a named Git branch",
-    });
-  }
-  yield* Console.log(`  Current branch: ${branch}`);
+  const git = yield* Git;
+  const branch = yield* git.currentBranch(process.cwd());
+  yield* Console.log(cliMessages.git.branch({ branch }));
   return branch;
-});
+}).pipe(Effect.mapError(abort));
 
 export const getRepositoryRoot = Effect.gen(function* () {
-  const result = yield* git("rev-parse", "--show-toplevel");
-  if (result.code !== 0) {
-    return yield* new DeployAbortError({
-      message: result.stderr.includes("not a git repository")
-        ? "This folder is not a Git repository. Run git init to create one."
-        : `Git rev-parse --show-toplevel failed (exit ${result.code ?? "signal"})`,
-    });
-  }
-  const root = result.stdout;
-  if (root === "") {
-    return yield* new DeployAbortError({
-      message: "Cannot deploy outside a Git work tree",
-    });
-  }
-  return root;
+  const git = yield* Git;
+  return yield* git.repositoryRoot(process.cwd());
+}).pipe(Effect.mapError(abort));
+
+export const getRepositoryRootIfAny = Effect.gen(function* () {
+  const git = yield* Git;
+  return yield* git.repositoryRoot(process.cwd()).pipe(
+    Effect.asSome,
+    Effect.catchIf(
+      (error) => error.reason === "missing-repository",
+      () => Effect.succeed(Option.none<string>())
+    ),
+    Effect.mapError(abort)
+  );
 });
 
 export const getCurrentCommit = Effect.gen(function* () {
-  const result = yield* git("rev-parse", "--verify", "HEAD");
-  if (result.code !== 0) {
+  const git = yield* Git;
+  return yield* git.currentCommit(process.cwd());
+}).pipe(Effect.mapError(abort));
+
+export const checkRemoteBranch = Effect.fnUntraced(function* (
+  pushUrl: string,
+  branch: string
+) {
+  const git = yield* Git;
+  if (yield* git.remoteBranchExists(process.cwd(), pushUrl, branch)) {
+    yield* Console.log(cliMessages.git.remoteExists({ branch }));
+    return true;
+  }
+  yield* Console.log(cliMessages.git.remoteMissing({ branch }));
+  const choice = yield* Prompt.select({
+    message: cliMessages.git.createRemote({ branch }),
+    options: Prompt.Questions.YNOpts,
+  });
+  if (choice !== true) {
     return yield* new DeployAbortError({
-      message: result.stderr.includes("Needed a single revision")
-        ? "Devver needs a commit to deploy. Commit your changes first."
-        : `Git rev-parse HEAD failed (exit ${result.code ?? "signal"})`,
+      message: errorMessages.git.branchRequired,
     });
   }
-  const commit = result.stdout;
-  if (!commitHash.test(commit)) {
-    return yield* new DeployAbortError({
-      message: "Git rev-parse returned an invalid commit",
-    });
-  }
-  return commit;
-});
+  yield* Console.log(cliMessages.git.remotePlanned({ branch }));
+  return false;
+}, Effect.mapError(abort));
 
-export const checkRemoteBranch = (pushUrl: string, branch: string) =>
-  Effect.gen(function* () {
-    const output = yield* requireSuccess(
-      "ls-remote",
-      "ls-remote",
-      "--heads",
-      pushUrl,
-      `refs/heads/${branch}`
-    );
-    if (output !== "") {
-      yield* Console.log(`  ✓ Branch '${branch}' exists on remote`);
-      return true;
-    }
-    yield* Console.log(`  Branch '${branch}' does not exist on remote yet`);
-    const choice = yield* Prompt.select({
-      message: `Would you like to create branch '${branch}' on the remote?`,
-      options: Prompt.Questions.YNOpts,
-    });
-    if (choice !== "Yes") {
-      return yield* new DeployAbortError({
-        message: "Deployment requires the branch to exist. Aborting.",
-      });
-    }
-    yield* Console.log(
-      `  ✓ Branch '${branch}' will be created with the deployment`
-    );
-    return false;
-  });
+export const pushBranch = Effect.fnUntraced(function* (
+  pushUrl: string,
+  branch: string
+) {
+  const git = yield* Git;
+  yield* git.pushBranch(process.cwd(), pushUrl, branch);
+}, Effect.mapError(abort));
 
-export const pushBranch = (pushUrl: string, branch: string) =>
-  Effect.gen(function* () {
-    const result = yield* git("push", pushUrl, `${branch}:${branch}`);
-    if (result.code !== 0) {
-      return yield* new DeployAbortError({
-        message: `Failed to push to remote (exit ${result.code ?? "signal"})`,
-      });
-    }
-    return undefined;
-  });
-
-export const checkForConflicts = (
+export const checkForConflicts = Effect.fnUntraced(function* (
   pushUrl: string,
   branch: string,
   remoteBranchExists: boolean
-) =>
-  Effect.gen(function* () {
-    if (!remoteBranchExists) {
-      return undefined;
-    }
-    yield* requireSuccess("fetch", "fetch", pushUrl, `refs/heads/${branch}`);
-    yield* requireSuccess("merge-base", "merge-base", "HEAD", "FETCH_HEAD");
-    const counts = aheadBehind.exec(
-      yield* requireSuccess(
-        "rev-list",
-        "rev-list",
-        "--left-right",
-        "--count",
-        "HEAD...FETCH_HEAD"
-      )
-    );
-    if (counts === null) {
-      return yield* new DeployAbortError({
-        message: "Git rev-list returned invalid ahead/behind counts",
-      });
-    }
-    const behind = Number(counts.groups?.behind);
-    if (!Number.isSafeInteger(behind)) {
-      return yield* new DeployAbortError({
-        message: "Git rev-list returned invalid behind count",
-      });
-    }
-    if (behind > 0) {
-      yield* Console.log(
-        `  ⚠ Your branch is ${behind} commit(s) behind the remote`
-      );
-      return yield* new DeployAbortError({
-        message: "Please pull and resolve conflicts before deploying.",
-      });
-    }
-    yield* Console.log(`  ✓ No conflicts with remote ${branch}`);
+) {
+  if (!remoteBranchExists) {
     return undefined;
-  });
+  }
+  const git = yield* Git;
+  const cwd = process.cwd();
+  yield* git.fetchBranch(cwd, pushUrl, branch);
+  const { behind } = yield* git.aheadBehind(cwd);
+  if (behind > 0) {
+    yield* Console.log(cliMessages.git.behind({ behind }));
+    return yield* new DeployAbortError({
+      message: errorMessages.git.behindRemote,
+    });
+  }
+  yield* Console.log(cliMessages.git.noConflicts({ branch }));
+  return undefined;
+}, Effect.mapError(abort));

@@ -6,6 +6,30 @@ const callTo = (node, method) =>
   node.callee.property.type === "Identifier" &&
   node.callee.property.name === method;
 
+const isNonblank = (node) =>
+  node?.type === "Literal" &&
+  typeof node.value === "string" &&
+  node.value.trim() !== "";
+
+const isCatalogDescription = (node, imports) => {
+  if (
+    node?.type !== "MemberExpression" ||
+    node.computed ||
+    node.property.type !== "Identifier" ||
+    node.property.name !== "description"
+  ) {
+    return false;
+  }
+  let owner = node.object;
+  while (owner.type === "MemberExpression") {
+    if (owner.computed || owner.property.type !== "Identifier") {
+      return false;
+    }
+    owner = owner.object;
+  }
+  return owner.type === "Identifier" && imports.has(owner.name);
+};
+
 const directivePattern =
   /^\s*(?:oxlint-(?:disable|enable)|eslint-(?:disable|enable)|@effect-diagnostics)/u;
 const leakingTagPattern = /^[\s*]*@effect-expect-leaking\s+\S+[\s*]*$/u;
@@ -52,7 +76,37 @@ export default {
         schema: [],
       },
       create(context) {
+        const catalogImports = new Set();
         return {
+          ImportDeclaration(node) {
+            if (!node.source.value.endsWith("/core/messages/cli")) {
+              return;
+            }
+            for (const specifier of node.specifiers) {
+              if (
+                specifier.type === "ImportSpecifier" &&
+                specifier.imported.name === "cliMessages"
+              ) {
+                catalogImports.add(specifier.local.name);
+              }
+            }
+          },
+          Property(node) {
+            if (
+              context.filename
+                .replaceAll("\\", "/")
+                .endsWith("/core/messages/cli.ts") &&
+              node.key.type === "Identifier" &&
+              node.key.name === "description" &&
+              !isNonblank(node.value)
+            ) {
+              context.report({
+                node,
+                message:
+                  "Catalog command descriptions must be nonblank string literals",
+              });
+            }
+          },
           CallExpression(node) {
             if (!callTo(node, "make")) {
               return;
@@ -69,15 +123,14 @@ export default {
               chained.arguments.some(
                 (argument) =>
                   callTo(argument, "withDescription") &&
-                  argument.arguments[0]?.type === "Literal" &&
-                  typeof argument.arguments[0].value === "string" &&
-                  argument.arguments[0].value.trim() !== ""
+                  (isNonblank(argument.arguments[0]) ||
+                    isCatalogDescription(argument.arguments[0], catalogImports))
               );
             if (!described) {
               context.report({
                 node,
                 message:
-                  'Add .pipe(Command.withDescription("...")) to this command',
+                  "Add .pipe(Command.withDescription(...)) with a nonblank literal or catalog description to this command",
               });
             }
           },

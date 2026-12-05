@@ -20,7 +20,7 @@ test.each([
         "bun",
         "-e",
         `
-          import { createLogtoClient } from "./packages/cli/auth.ts";
+          import { createLogtoClient } from "./packages/cli/index.ts";
           globalThis.fetch = async (input) => {
             process.stdout.write(String(input));
             throw new Error("discovery probe");
