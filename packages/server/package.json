@@ -1,22 +1,24 @@
 {
   "name": "@devver/server",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "exports": {
     ".": "./index.ts",
-    "./identity": "./identity.ts",
-    "./windows-acl": "./windows-acl.ts"
+    "./main": "./src/main.ts",
+    "./tunnel": "./tunnel.ts"
   },
   "scripts": {
-    "build": "bun build src/index.ts --target=node --packages=bundle --external @effect/sql-sqlite-bun/SqliteClient --minify-syntax --define DEVVER_NODE_SQLITE=true --outfile=dist/server.mjs",
+    "build": "bun build src/main.ts --target=node --packages=bundle --external @effect/sql-sqlite-bun/SqliteClient --minify-syntax --define DEVVER_NODE_SQLITE=true --outfile=dist/server.mjs",
     "test": "bun test ../../tests/server-identity.test.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "4.1.0",
-    "@effect/sql-sqlite-bun": "4.1.0",
-    "@effect/sql-sqlite-node": "4.1.0",
-    "effect": "4.1.0",
+    "@effect/platform-node": "4.2.0",
+    "@effect/sql-sqlite-bun": "4.2.0",
+    "@effect/sql-sqlite-node": "4.2.0",
+    "@opentunnel/client": "0.6.1",
+    "effect": "4.2.0",
     "js-yaml": "^5.5.0",
+    "smol-toml": "^1.6.0",
     "xdg-basedir": "^5.1.0"
   }
 }

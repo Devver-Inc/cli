@@ -59,6 +59,15 @@ jobs:
       - run: bun install --frozen-lockfile && bun run check:version
       - run: git branch develop origin/develop
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.tag }}
+      - uses: pnpm/action-setup@v4
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.tag }}
+        with:
+          version: 12.0.0
+      - name: Install documentation dependencies
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.tag }}
+        run: |
+          pnpm --dir packages/docs install --frozen-lockfile
+          pnpm --dir packages/docs exec svelte-kit sync
       - name: Apply reviewed changesets
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.tag }}
         run: |
@@ -274,23 +283,19 @@ jobs:
         run: |
           set -e
 
-          # Extract organization and repo name from GITHUB_REPOSITORY
           ORG="${GITHUB_REPOSITORY%/*}"
           REPO="${GITHUB_REPOSITORY#*/}"
 
-          # Clone the tap repository (adjust this to your actual tap repo)
           git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${ORG}/homebrew-tap.git" tap || {
             echo "Homebrew tap repository not found. Skipping Homebrew update."
             exit 0
           }
           cd tap
 
-          # Create Formula directory if it doesn't exist
           mkdir -p Formula
 
           BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
 
-          # Download and compute SHA256 for each platform
           echo "Downloading artifacts and computing checksums..."
 
           curl -sL "${BASE_URL}/devver-cli-aarch64-apple-darwin.tar.gz" -o /tmp/arm64-darwin.tar.gz
@@ -302,7 +307,6 @@ jobs:
           echo "SHA256 (aarch64-apple-darwin): ${SHA_ARM64_DARWIN}"
           echo "SHA256 (x86_64-unknown-linux-gnu): ${SHA_X64_LINUX}"
 
-          # Generate the formula
           cat > Formula/devver-cli.rb << EOF
           class DevverCli < Formula
             desc "Deploy and try your app in seconds"
@@ -327,16 +331,19 @@ jobs:
             def install
               bin.install "devver"
               bin.install "servers"
+              generate_completions_from_executable(bin/"devver", shell_parameter_format: "--completions=", shells: [:bash, :zsh, :fish])
             end
 
             test do
               assert_match version.to_s, shell_output("#{bin}/devver --version")
               assert_predicate bin/"servers"/version.to_s/"devver-server", :executable?
+              assert_predicate bash_completion/"devver", :exist?
+              assert_predicate zsh_completion/"_devver", :exist?
+              assert_predicate fish_completion/"devver.fish", :exist?
             end
           end
           EOF
 
-          # Commit and push
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add Formula/devver-cli.rb

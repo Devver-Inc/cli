@@ -11,24 +11,19 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Effect } from "effect";
-
 import {
   installedRelease,
   isNpmInstallation,
   isNewer,
   updatePlan,
-} from "../packages/cli/src/cli/update";
+} from "@devver-inc/cli";
+import { Effect } from "effect";
 
-test("--update rejects a source checkout without invoking an installer", () => {
-  const result = spawnSync(
-    "bun",
-    ["packages/cli/src/cli/index.ts", "--update"],
-    {
-      encoding: "utf-8",
-      timeout: 10_000,
-    }
-  );
+test("update rejects a source checkout without invoking an installer", () => {
+  const result = spawnSync("bun", ["packages/cli/src/cli/index.ts", "update"], {
+    encoding: "utf-8",
+    timeout: 10_000,
+  });
   expect(result.status).not.toBe(0);
   expect(`${result.stdout}${result.stderr}`).toContain(
     "This installation cannot self-update."
@@ -36,7 +31,7 @@ test("--update rejects a source checkout without invoking an installer", () => {
   expect(result.stdout).not.toContain("Installed stable");
 });
 
-test("--update cannot be combined with a subcommand", () => {
+test("--update is rejected instead of updating", () => {
   const result = spawnSync(
     "bun",
     ["packages/cli/src/cli/index.ts", "--update", "deploy"],

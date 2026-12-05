@@ -1,14 +1,11 @@
 import { lstat, mkdir } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { execute } from "./exec";
 import { isAlreadyExists } from "./fs-errors";
 
 const ROOT = "devver";
 
-// Windows PowerShell 5.1 is present on every supported Windows host and its
-// .NET Framework exposes Directory.CreateDirectory(path, DirectorySecurity),
-// the overload that applies a DACL at creation time.
 async function powershell(script: string, variables: Record<string, string>) {
   try {
     const result = await execute(
@@ -112,11 +109,6 @@ Confirm-Private $path 'directory' $true
 Write-Output $path
 `;
 
-// Windows PowerShell 5.1 writes a JSON array to the pipeline as one item with
-// enumeration suppressed, so neither `@(...)` nor `ForEach-Object` unrolls it:
-// the loop variable binds the whole array and `$entry.path` member-enumerates
-// every path into one space-joined string. Assigning first, then indexing by
-// position, does not depend on pipeline enumeration at all.
 const VERIFY_ENTRIES = `
 $ErrorActionPreference = 'Stop'
 ${CHECK_ENTRY}
@@ -228,6 +220,37 @@ export async function existingWindowsServersDirectory(): Promise<
     throw new Error("Windows local application data directory is unavailable");
   }
   const directory = join(root, "servers");
+  try {
+    await lstat(directory);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+  await verifyWindowsPrivate({ path: directory, kind: "directory" });
+  return directory;
+}
+
+const TUNNEL_DIRECTORY = "tunnel";
+
+export async function windowsTunnelDirectory() {
+  requireWindows();
+  const parent = await windowsServersDirectory();
+  const directory = join(dirname(parent), TUNNEL_DIRECTORY);
+  await windowsPrivateDirectories(directory);
+  return directory;
+}
+
+export async function existingWindowsTunnelDirectory(): Promise<
+  string | undefined
+> {
+  requireWindows();
+  const parent = await existingWindowsServersDirectory();
+  if (parent === undefined) {
+    return undefined;
+  }
+  const directory = join(dirname(parent), TUNNEL_DIRECTORY);
   try {
     await lstat(directory);
   } catch (error) {

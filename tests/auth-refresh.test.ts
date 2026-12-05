@@ -12,6 +12,7 @@ const decodeProbe = Schema.decodeUnknownSync(
     token: Schema.optional(Schema.String),
     message: Schema.optional(Schema.NullOr(Schema.String)),
     refreshes: Schema.Finite,
+    resources: Schema.optional(Schema.Array(Schema.Array(Schema.String))),
   })
 );
 
@@ -19,16 +20,15 @@ const repo = join(import.meta.dir, "..");
 
 function session(expiresAt: number) {
   const root = mkdtempSync(join(tmpdir(), "devver-refresh-"));
-  const data = join(root, "data", "devver");
-  mkdirSync(join(data, "logto"), { recursive: true });
-  mkdirSync(join(data, "auth"), { recursive: true });
-  writeFileSync(join(data, "auth", "currentOrganization"), "org-1");
+  const data = join(root, "data", "devver", "cli-state");
+  mkdirSync(data, { recursive: true, mode: 0o700 });
+  writeFileSync(join(data, "auth%2FcurrentOrganization"), "org-1");
   writeFileSync(
-    join(data, "logto", "idToken"),
+    join(data, "logto%2FidToken"),
     idToken({ sub: "user-1", organizations: ["org-1"] })
   );
   writeFileSync(
-    join(data, "logto", "accessToken"),
+    join(data, "logto%2FaccessToken"),
     JSON.stringify({
       "@http://localhost:9999#org-1": {
         token: "stored-token",
@@ -40,28 +40,34 @@ function session(expiresAt: number) {
   return root;
 }
 
-function probe(root: string, body: string) {
+function probe(
+  root: string,
+  body: string,
+  configuration: NodeJS.ProcessEnv = {}
+) {
   const script = `
     import { mock } from "bun:test";
     let refreshes = 0;
     let failRefresh = false;
+    const resources = [];
     const fake = {
       isAuthenticated: async () => true,
       getAccessTokenClaims: async () => ({
         organizations: [{ id: "org-1", name: "Demo" }],
       }),
       getIdTokenClaims: async () => ({ sub: "user-1", organizations: ["org-1"] }),
-      getAccessToken: async () => {
+      getAccessToken: async (...args) => {
         refreshes++;
+        resources.push(args);
         if (failRefresh) throw new Error("refresh failed");
         return "refreshed-token";
       },
       signOut: async () => {},
     };
-    mock.module(${JSON.stringify(join(repo, "packages/cli/src/auth/logto.ts"))}, () => ({
+    mock.module(${JSON.stringify(join(repo, "packages/cli/src/infra/auth/logto.ts"))}, () => ({
       createLogtoClient: () => fake,
     }));
-    const { getAccessToken } = await import(${JSON.stringify(join(repo, "packages/cli/auth.ts"))});
+    const { getAccessToken, getShareAccessToken } = await import(${JSON.stringify(join(repo, "packages/cli/index.ts"))});
     const failure = async (work) => {
       try { await work(); return null; } catch (error) { return error.message; }
     };
@@ -75,6 +81,7 @@ function probe(root: string, body: string) {
       XDG_CONFIG_HOME: join(root, "config"),
       XDG_CACHE_HOME: join(root, "cache"),
       XDG_STATE_HOME: join(root, "state"),
+      ...configuration,
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -103,6 +110,48 @@ test("an expired stored token refreshes, and refresh failures propagate", () => 
       message: "refresh failed",
       refreshes: 2,
     });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("share tokens use the share audience without organization membership", () => {
+  const root = session(Math.floor(Date.now() / 1000) + 3600);
+  try {
+    const result = probe(
+      root,
+      `
+      fake.getAccessTokenClaims = async () => { throw new Error("must not read organizations"); };
+      fake.getIdTokenClaims = async () => ({ sub: "user-1", organizations: [] });
+      const token = await getShareAccessToken();
+      console.log(JSON.stringify({ token, refreshes, resources }));
+      `
+    );
+    expect(result).toEqual({
+      token: "refreshed-token",
+      refreshes: 1,
+      resources: [["https://share.dev.devver.app/api"]],
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a different Logto issuer cannot reuse the production cached token", () => {
+  const root = session(Math.floor(Date.now() / 1000) + 3600);
+  try {
+    const result = probe(
+      root,
+      `
+      const token = await getAccessToken();
+      console.log(JSON.stringify({ token, refreshes }));
+      `,
+      {
+        DEVVER_LOGTO_ENDPOINT: "https://auth.dev.devver.app",
+        DEVVER_LOGTO_APP_ID: "dev-cli-test-app",
+      }
+    );
+    expect(result).toEqual({ token: "refreshed-token", refreshes: 1 });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

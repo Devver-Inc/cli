@@ -1,24 +1,22 @@
-import { lstat, readdir, realpath } from "node:fs/promises";
-import { release } from "node:os";
+import { chmod, lstat, readdir, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { Schema } from "effect";
+import { Data, Effect } from "effect";
 
-import { portPlaceholder } from "../deployment-host";
-import { locateWebsitino } from "../packaged-tools";
-import { readDevverFile } from "./config";
-import type { DaemonSpec, WorkloadKind } from "./types";
+import { locateFerron } from "../packaged-tools";
+import type { DaemonSpec, WorkloadTarget } from "./types";
 
-const StaticSection = Schema.Struct({
-  workload: Schema.optional(Schema.String),
-  static: Schema.optional(
-    Schema.Struct({
-      directory: Schema.optional(Schema.String.check(Schema.isNonEmpty())),
-    })
-  ),
-});
+const PRIVATE_FILE = 0o600;
+const UNSAFE_IN_KDL = /["\\{\r\n]/u;
+const SPA_ROUTE = String.raw`^/([^?#]*/)*[^./?#]*(?:[?#].*)?$`;
 
-const decodeStaticSection = Schema.decodeUnknownSync(StaticSection);
+export class StaticPrepareFailure extends Data.TaggedError(
+  "StaticPrepareFailure"
+)<{
+  readonly message: string;
+}> {}
+
+const failed = (message: string) => new StaticPrepareFailure({ message });
 
 function inside(root: string, path: string) {
   const subpath = relative(root, path);
@@ -40,7 +38,7 @@ async function verifyStaticTree(root: string) {
       const file = join(directory, entry.name);
       const target = entry.isSymbolicLink() ? await realpath(file) : file;
       if (!inside(root, target)) {
-        throw new Error("Static site contains a symlink outside its directory");
+        throw failed("Static site contains a symlink outside its directory");
       }
       if ((await lstat(target)).isDirectory()) {
         pending.push(target);
@@ -49,26 +47,26 @@ async function verifyStaticTree(root: string) {
   }
 }
 
-export async function staticSourceDirectory(worktree: string): Promise<string> {
-  const root = await realpath(worktree);
-  const file = await readDevverFile(worktree);
-  let directory = ".";
-  let configured: string | undefined;
-  try {
-    const { static: staticSection } = decodeStaticSection(file);
-    configured = staticSection?.directory;
-  } catch {
-    throw new Error("The static configuration is not usable");
+async function staticSourceDirectory(
+  worktree: string,
+  configured?: string,
+  serviceRoot = "."
+) {
+  const checkout = await realpath(worktree);
+  const root = await realpath(resolve(checkout, serviceRoot));
+  if (isAbsolute(serviceRoot) || !inside(checkout, root)) {
+    throw failed("Service root must remain inside the worktree");
   }
+  let directory = ".";
   if (configured !== undefined) {
     directory = configured;
   }
   if (isAbsolute(directory)) {
-    throw new Error("Static directory must remain inside the worktree");
+    throw failed("Static directory must remain inside the worktree");
   }
   const requested = resolve(root, directory);
   if (!inside(root, requested)) {
-    throw new Error("Static directory must remain inside the worktree");
+    throw failed("Static directory must remain inside the worktree");
   }
   try {
     const actual = await realpath(requested);
@@ -78,40 +76,70 @@ export async function staticSourceDirectory(worktree: string): Promise<string> {
     await verifyStaticTree(actual);
     return actual;
   } catch {
-    throw new Error(
+    throw failed(
       "Static directory must be a safe directory inside the worktree"
     );
   }
 }
 
-async function requireMacOS14() {
-  if (process.platform !== "darwin") {
-    return;
+function kdlString(value: string) {
+  if (UNSAFE_IN_KDL.test(value)) {
+    throw failed(
+      "A deployment path cannot contain quotes, backslashes, braces or newlines"
+    );
   }
-  const major = Math.trunc(Number(release().split(".")[0] ?? ""));
-  if (!(major >= 23)) {
-    throw new Error("Local static serving requires macOS 14 or newer");
-  }
+  return value;
 }
 
-export const staticSiteKind: WorkloadKind = {
-  name: "static",
-  resolve: async (worktree) => {
-    const directory = await staticSourceDirectory(worktree);
-    await requireMacOS14();
-    const websitino = await locateWebsitino();
-    const spec: DaemonSpec = {
-      command: [
-        websitino,
-        directory,
-        "--bind",
-        "127.0.0.1",
-        "--port",
-        portPlaceholder,
-        "--index",
-      ],
+function ferronConfig(directory: string, port: number) {
+  return `* {
+    listen_ip "127.0.0.1"
+    default_http_port #null
+    default_https_port #null
+}
+
+*:${port} {
+    root "${kdlString(directory)}"
+    rewrite "${SPA_ROUTE}" "/" file=#false directory=#false last=#true
+}
+`;
+}
+
+export const prepareStaticSite = (
+  specification: { readonly directory?: string | undefined },
+  target: WorkloadTarget
+): Effect.Effect<DaemonSpec, StaticPrepareFailure> =>
+  Effect.gen(function* () {
+    const directory = yield* Effect.tryPromise({
+      try: async () =>
+        await staticSourceDirectory(
+          target.worktree,
+          specification.directory,
+          target.root
+        ),
+      catch: (cause) =>
+        cause instanceof StaticPrepareFailure
+          ? cause
+          : failed("The static checkout is not usable"),
+    });
+    const ferron = yield* Effect.tryPromise({
+      try: async () => await locateFerron(),
+      catch: () => failed("The packaged static server is not available"),
+    });
+    const config = join(target.directory, "ferron.kdl");
+    yield* Effect.tryPromise({
+      try: async () => {
+        await writeFile(config, ferronConfig(directory, target.port), {
+          mode: PRIVATE_FILE,
+        });
+        await chmod(config, PRIVATE_FILE);
+      },
+      catch: () =>
+        failed("The static server configuration could not be written"),
+    });
+    return {
+      command: [ferron, "-c", config],
       dir: directory,
-    };
-    return spec;
-  },
-};
+      port: target.port,
+    } satisfies DaemonSpec;
+  });
