@@ -32,5 +32,6 @@ export {
   writeSecretsFile,
 } from "./src/infra/config/secrets";
 export { installedRelease, isNpmInstallation } from "./src/infra/update";
+export { WatchError, watchDirectories } from "./src/infra/watch";
 export { deploymentGraph } from "./src/tui/graph/deployment-graph";
 export { intensity, lineage, reachOf } from "./src/tui/graph/focus";
