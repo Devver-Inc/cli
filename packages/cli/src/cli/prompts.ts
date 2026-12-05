@@ -9,9 +9,12 @@ import {
 } from "@clack/prompts";
 import { Effect } from "effect";
 
+import { cliMessages } from "../core/messages/cli";
+
+const cancelled = Symbol("Prompt.cancelled");
 const YNOpts = [
-  { value: "Yes", label: "Yes" },
-  { value: "No", label: "No" },
+  { value: true, label: cliMessages.prompts.yes },
+  { value: false, label: cliMessages.prompts.no },
 ];
 const Questions = { YNOpts };
 
@@ -26,7 +29,7 @@ const outro = (msg: string) =>
 
 const select = <Value>(opts: Parameters<typeof clackSelect<Value>>[0]) =>
   Effect.tryPromise(async () => clackSelect(opts)).pipe(
-    Effect.map((result) => (isCancel(result) ? "Canceled" : result))
+    Effect.map((result) => (isCancel(result) ? cancelled : result))
   );
 
 const spinner = () => {
@@ -46,14 +49,15 @@ const spinner = () => {
 const input = (message: string, initialValue?: string) =>
   Effect.tryPromise(async () =>
     text(initialValue === undefined ? { message } : { message, initialValue })
-  ).pipe(Effect.map((result) => (isCancel(result) ? "Canceled" : result)));
+  ).pipe(Effect.map((result) => (isCancel(result) ? cancelled : result)));
 
 const secretInput = (message: string) =>
   Effect.tryPromise(async () => password({ message })).pipe(
-    Effect.map((result) => (isCancel(result) ? "Canceled" : result))
+    Effect.map((result) => (isCancel(result) ? cancelled : result))
   );
 
 export const Prompt = {
+  cancelled,
   intro,
   outro,
   select,
@@ -61,4 +65,4 @@ export const Prompt = {
   input,
   secretInput,
   Questions,
-};
+} as const;

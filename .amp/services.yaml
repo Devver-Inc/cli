@@ -1,0 +1,14 @@
+services:
+  devver-demo-server:
+    command: bash scripts/demo/server.sh
+    port: 31854
+    health: /api/v1/identity
+    platforms: [linux]
+  devver-demo:
+    command: bash scripts/demo/start.sh
+    port: 31855
+    health: /api
+    platforms: [linux]
+    portal:
+      title: Devver service composition
+      description: Two Git repositories connected by YAML. See examples/service-composition/README.md for terminal commands.

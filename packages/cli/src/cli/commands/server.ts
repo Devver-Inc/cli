@@ -1,10 +1,7 @@
+import { listInstances, readInstanceService } from "@devver/server";
 import { Console, Data, Effect, Result, Runtime } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import {
-  listInstances,
-  readInstanceService,
-} from "../../../../server/identity";
 import { listLocalDeployments } from "../../infra/api/local-deploy.requests";
 import { saveLocalDeployments } from "../../infra/completion/cache";
 import { readConfig } from "../../infra/config/api";
@@ -56,6 +53,16 @@ const status = Command.make("status", {}, () =>
             saveLocalDeployments(target.instanceId, deployments)
           ).pipe(Effect.ignore);
           for (const deployment of deployments) {
+            if (deployment.serviceName !== undefined) {
+              yield* Console.log(
+                `  ${deployment.appName ?? deployment.appId ?? "app"}/${deployment.serviceName}: ${deployment.status} (${deployment.deploymentId})`
+              );
+              for (const dependency of deployment.dependencies ?? []) {
+                yield* Console.log(
+                  `    ${dependency.service}: ${dependency.deploymentId}`
+                );
+              }
+            }
             if (deployment.status === "degraded") {
               yield* Console.log(
                 `  ${deployment.deploymentId}: degraded (${deployment.stage ?? "server"})`
@@ -187,7 +194,7 @@ const remove = Command.make(
           message: `Remove ${name} and delete its deployments, history and state? This cannot be undone.`,
           options: Prompt.Questions.YNOpts,
         });
-        if (confirm !== "Yes") {
+        if (confirm !== true) {
           return yield* Console.log("Removal cancelled.");
         }
       }

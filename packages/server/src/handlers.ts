@@ -9,11 +9,13 @@ import {
   DeploymentNotFound,
   MergeRejected,
 } from "./api";
-import type { openDeployer } from "./deploy";
+import { Deployments } from "./deploy";
 import type { loadInstance } from "./identity";
 
 type Instance = Awaited<ReturnType<typeof loadInstance>>;
-type Deployer = Effect.Success<ReturnType<typeof openDeployer>>;
+
+const serverFailure = (message: string) =>
+  new DeployFailure({ stage: "server", message });
 
 export const instanceHandlers = (instance: Instance) =>
   HttpApiBuilder.group(api, "instance", (handlers) =>
@@ -32,68 +34,124 @@ export const instanceHandlers = (instance: Instance) =>
     )
   );
 
-export const deploymentHandlers = (deployer: Deployer) =>
-  HttpApiBuilder.group(api, "deployments", (handlers) =>
+export const deploymentHandlers = HttpApiBuilder.group(
+  api,
+  "deployments",
+  (handlers) =>
     handlers
       .handle("create", ({ payload }) =>
-        deployer.deploy(payload).pipe(
-          Effect.mapError((error) =>
-            error instanceof DeployFailure
-              ? error
-              : new DeployFailure({
-                  stage: "server",
-                  message: "server: the deployment could not be completed",
-                })
-          )
+        Effect.flatMap(Deployments, (deployments) =>
+          deployments
+            .deploy(payload)
+            .pipe(
+              Effect.mapError((error) =>
+                error instanceof DeployFailure
+                  ? error
+                  : serverFailure(
+                      "server: the deployment could not be completed"
+                    )
+              )
+            )
         )
       )
       .handle("merge", ({ payload }) =>
-        deployer
-          .merge(payload.firstDeploymentId, payload.secondDeploymentId)
-          .pipe(
-            Effect.mapError((error) =>
-              error instanceof MergeRejected || error instanceof DeployFailure
-                ? error
-                : new DeployFailure({
-                    stage: "server",
-                    message:
-                      "server: the deployment merge could not be completed",
-                  })
+        Effect.flatMap(Deployments, (deployments) =>
+          deployments
+            .merge(payload.firstDeploymentId, payload.secondDeploymentId)
+            .pipe(
+              Effect.mapError((error) =>
+                error instanceof MergeRejected || error instanceof DeployFailure
+                  ? error
+                  : serverFailure(
+                      "server: the deployment merge could not be completed"
+                    )
+              )
             )
-          )
+        )
       )
       .handle("rename", ({ params, payload }) =>
-        deployer.rename(params.deploymentId, payload.displayName).pipe(
-          Effect.flatMap((found) =>
-            found
-              ? Effect.succeed({ displayName: payload.displayName })
-              : new DeploymentNotFound({ message: "Deployment not found" })
-          ),
-          Effect.mapError((error) =>
-            error instanceof DeploymentNotFound
-              ? error
-              : new DeployFailure({
-                  stage: "server",
-                  message: "server: deployment name could not be saved",
-                })
+        Effect.flatMap(Deployments, (deployments) =>
+          deployments.rename(params.deploymentId, payload.displayName).pipe(
+            Effect.flatMap((found) =>
+              found
+                ? Effect.succeed({ displayName: payload.displayName })
+                : Effect.fail(
+                    new DeploymentNotFound({ message: "Deployment not found" })
+                  )
+            ),
+            Effect.mapError((error) =>
+              error instanceof DeploymentNotFound
+                ? error
+                : serverFailure("server: deployment name could not be saved")
+            )
+          )
+        )
+      )
+      .handle("remove", ({ params }) =>
+        Effect.gen(function* () {
+          const deployments = yield* Deployments;
+          const removed = yield* deployments
+            .remove(params.deploymentId)
+            .pipe(
+              Effect.mapError((error) =>
+                error instanceof DeployFailure
+                  ? error
+                  : serverFailure(
+                      "server: deployment cleanup could not be completed"
+                    )
+              )
+            );
+          return removed
+            ? { removed: params.deploymentId }
+            : yield* new DeploymentNotFound({
+                message: "Deployment not found",
+              });
+        })
+      )
+      .handle("removeService", ({ params }) =>
+        Effect.gen(function* () {
+          const deployments = yield* Deployments;
+          yield* deployments
+            .removeService(params.serviceId)
+            .pipe(
+              Effect.mapError((error) =>
+                error instanceof DeployFailure
+                  ? error
+                  : serverFailure(
+                      "server: service membership could not be removed"
+                    )
+              )
+            );
+          return { removed: params.serviceId };
+        })
+      )
+      .handle("apps", () =>
+        Effect.flatMap(Deployments, (deployments) => deployments.apps).pipe(
+          Effect.mapError(() =>
+            serverFailure("server: apps could not be listed")
+          )
+        )
+      )
+      .handle("services", () =>
+        Effect.flatMap(Deployments, (deployments) => deployments.services).pipe(
+          Effect.mapError(() =>
+            serverFailure("server: services could not be listed")
           )
         )
       )
       .handle("list", () =>
-        deployer.statuses.pipe(
-          Effect.map((statuses) =>
-            HttpApiSchema.withHeaders({
-              body: statuses,
-              headers: { "cache-control": "no-store" as const },
-            })
-          ),
-          Effect.mapError(
-            () =>
-              new DeployFailure({
-                stage: "server",
-                message: "server: deployment records could not be read",
+        Effect.flatMap(Deployments, (deployments) =>
+          deployments.statuses.pipe(
+            Effect.map((statuses) =>
+              HttpApiSchema.withHeaders({
+                body: statuses,
+                headers: { "cache-control": "no-store" as const },
               })
+            ),
+            Effect.mapError(() =>
+              serverFailure("server: deployment records could not be read")
+            )
           )
         )
       )
-  );
+);

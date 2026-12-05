@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 
 const UNSAFE_IN_ARGUMENT = /["'`$\r\n]/u;
-const ENVIRONMENT_NAME = /^[A-Z_][A-Z0-9_]*$/u;
+const ENVIRONMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const DEPLOYMENT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
@@ -55,7 +55,6 @@ host = "127.0.0.1"
 `;
 }
 
-// Pitchfork limits project labels to 63 characters.
 export function projectLabel(instanceDirectory: string) {
   return basename(instanceDirectory)
     .toLowerCase()
@@ -87,8 +86,6 @@ function daemonRun(spec: DaemonSpec) {
   return environment === "" ? command : `${environment} ${command}`;
 }
 
-// Pitchfork rejects instance hostnames when its `dir` is a separate worktree,
-// so each daemon keeps the instance directory and changes into its workload.
 export function daemonEntry(
   deploymentId: string,
   spec: DaemonSpec,

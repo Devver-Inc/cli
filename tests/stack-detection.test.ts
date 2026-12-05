@@ -15,7 +15,7 @@ import {
   readConfigFile,
   suggestedLocalConfig,
   writeConfigFile,
-} from "../packages/cli/config";
+} from "@devver-inc/cli";
 
 const roots: string[] = [];
 const fixture = (
@@ -116,7 +116,7 @@ test("Aube lockfile conflicts with another manager's lockfile", async () => {
   const detection = await detectProject(root);
   expect(detection.projects[0]?.packageManager).toBeUndefined();
   expect(() => suggestedLocalConfig(detection)).toThrow(
-    "Devver couldn't derive a complete process recipe"
+    "Devver couldn't determine how to run this project"
   );
 });
 
@@ -159,7 +159,7 @@ test("conflicting package manager evidence does not produce a recipe", async () 
   const detection = await detectProject(root);
   expect(detection.projects[0]?.packageManager).toBeUndefined();
   expect(() => suggestedLocalConfig(detection)).toThrow(
-    "Devver couldn't derive a complete process recipe"
+    "Devver couldn't determine how to run this project"
   );
 });
 
@@ -293,7 +293,7 @@ test("unknown framework with scripts without a package manager cannot create a r
   });
   expect(() => {
     writeConfigFile(detection, root);
-  }).toThrow("Devver couldn't derive a complete process recipe");
+  }).toThrow("Devver couldn't determine how to run this project");
 });
 
 test("Vite without a package manager does not acquire an unreviewed recipe", async () => {
@@ -310,7 +310,7 @@ test("Vite without a package manager does not acquire an unreviewed recipe", asy
   });
   expect(() => {
     writeConfigFile(detection, root);
-  }).toThrow("Devver couldn't derive a complete process recipe");
+  }).toThrow("Devver couldn't determine how to run this project");
 });
 
 test("known framework without required scripts cannot create a recipe", async () => {
@@ -324,7 +324,7 @@ test("known framework without required scripts cannot create a recipe", async ()
   });
   expect(() => {
     writeConfigFile(detection, root);
-  }).toThrow("Devver couldn't derive a complete process recipe");
+  }).toThrow("Devver couldn't determine how to run this project");
 });
 
 test("existing config remains unchanged even when detection changes", async () => {

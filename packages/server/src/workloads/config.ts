@@ -1,8 +1,10 @@
-import { lstat, readFile, realpath } from "node:fs/promises";
-import { join } from "node:path";
-
 import { Schema } from "effect";
 import { load } from "js-yaml";
+
+import {
+  CompositionIntentSchema,
+  CompositionNameSchema,
+} from "../deployment/composition";
 
 const MAX_CONFIG_BYTES = 65_536;
 
@@ -10,7 +12,7 @@ export const DevverFileSchema = Schema.Record(Schema.String, Schema.Unknown);
 
 export type DevverFile = typeof DevverFileSchema.Type;
 
-const CommandSchema = Schema.String.pipe(
+export const CommandSchema = Schema.String.pipe(
   Schema.check(
     Schema.isNonEmpty(),
     Schema.isTrimmed(),
@@ -18,7 +20,7 @@ const CommandSchema = Schema.String.pipe(
     Schema.isPattern(/^[^"'`$;&|<>(){}\\\r\n]+$/u)
   )
 );
-const RunCommandSchema = Schema.String.pipe(
+export const RunCommandSchema = Schema.String.pipe(
   Schema.check(
     Schema.isNonEmpty(),
     Schema.isTrimmed(),
@@ -27,42 +29,86 @@ const RunCommandSchema = Schema.String.pipe(
   )
 );
 
+export const ServiceRootSchema = Schema.String.check(
+  Schema.isNonEmpty(),
+  Schema.makeFilter(
+    (root) =>
+      !root.startsWith("/") &&
+      !root.includes("\\") &&
+      !root.includes(":") &&
+      root.split("/").every((part) => part !== "..")
+  )
+);
+
+export const ProcessSecretsSchema = Schema.Struct({
+  provider: Schema.Literal("fnox"),
+  config: ServiceRootSchema,
+});
+
 export const ProcessRecipeSchema = Schema.Struct({
   install: Schema.optional(CommandSchema),
   build: Schema.optional(CommandSchema),
   run: RunCommandSchema,
+  secrets: Schema.optional(ProcessSecretsSchema),
 });
 
 export type ProcessRecipe = typeof ProcessRecipeSchema.Type;
 
-const decodeDevverFile = Schema.decodeUnknownSync(DevverFileSchema);
-const decodeProcessRecipe = Schema.decodeUnknownSync(ProcessRecipeSchema);
+const DependencySchema = Schema.Union([
+  CompositionNameSchema,
+  CompositionIntentSchema.fields.depends_on.value,
+]);
+const BindingsSchema = Schema.Struct({
+  build: Schema.optional(CompositionIntentSchema.fields.bindings.fields.build),
+  runtime: Schema.optional(
+    CompositionIntentSchema.fields.bindings.fields.runtime
+  ),
+});
+const metadata = {
+  root: Schema.optional(ServiceRootSchema),
+  depends_on: Schema.optional(Schema.Array(DependencySchema)),
+  bindings: Schema.optional(BindingsSchema),
+};
+const staticSection = Schema.Struct({
+  directory: Schema.optional(Schema.String.check(Schema.isNonEmpty())),
+});
+const workloadFields = {
+  static: Schema.optional(staticSection),
+  process: Schema.optional(ProcessRecipeSchema),
+};
+const serviceEntry = Schema.Struct({ ...metadata, ...workloadFields }).check(
+  Schema.makeFilter(
+    (entry) => (entry.static === undefined) !== (entry.process === undefined)
+  )
+);
+const singleService = Schema.Struct({
+  app: Schema.optional(CompositionNameSchema),
+  service: Schema.optional(CompositionNameSchema),
+  ...metadata,
+  ...workloadFields,
+}).check(
+  Schema.makeFilter(
+    (entry) => (entry.static === undefined) !== (entry.process === undefined)
+  )
+);
 
-export async function readDevverFile(worktree: string): Promise<DevverFile> {
-  const root = await realpath(worktree);
-  const configPath = join(root, ".devver.yaml");
-  let stat;
-  try {
-    stat = await lstat(configPath);
-  } catch (error) {
-    if (
-      !(error instanceof Error && "code" in error && error.code === "ENOENT")
-    ) {
-      throw new Error("Cannot read the deployment configuration", {
-        cause: error,
-      });
-    }
-    return {};
-  }
-  if (!stat.isFile()) {
-    throw new Error("The deployment configuration is not a regular file");
-  }
-  let raw;
-  try {
-    raw = await readFile(configPath, "utf-8");
-  } catch {
-    throw new Error("Cannot read the deployment configuration");
-  }
+export const LocalConfigFileSchema = Schema.Union([
+  singleService,
+  Schema.Struct({
+    app: Schema.optional(CompositionNameSchema),
+    services: Schema.Record(CompositionNameSchema, serviceEntry).check(
+      Schema.makeFilter((services) => Object.keys(services).length > 0)
+    ),
+  }),
+]);
+
+export const localConfigFrom = Schema.decodeUnknownSync(LocalConfigFileSchema, {
+  onExcessProperty: "error",
+});
+
+const decodeDevverFile = Schema.decodeUnknownSync(DevverFileSchema);
+
+export function decodeDevverContent(raw: string): DevverFile {
   if (raw.length > MAX_CONFIG_BYTES) {
     throw new Error("The deployment configuration is too large");
   }
@@ -82,13 +128,4 @@ export async function readDevverFile(worktree: string): Promise<DevverFile> {
   }
 }
 
-export async function readProcessRecipe(
-  worktree: string
-): Promise<ProcessRecipe> {
-  const { process } = await readDevverFile(worktree);
-  try {
-    return decodeProcessRecipe(process);
-  } catch {
-    throw new Error("The process configuration is not usable");
-  }
-}
+export const processRecipeFrom = Schema.decodeUnknownSync(ProcessRecipeSchema);

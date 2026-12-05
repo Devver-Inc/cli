@@ -1,10 +1,8 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import {
-  instanceParent,
-  readInstanceService,
-} from "../../../../server/identity";
+import { instanceParent, readInstanceService } from "@devver/server";
+
 import { execute, isProcessUnknown } from "../util/exec";
 
 const managerState = async (unit: string) => {
@@ -39,7 +37,6 @@ async function stopDarwin(name: string) {
       throw error;
     }
   }
-  // bootout is asynchronous: PASS only when the job is really gone.
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     try {

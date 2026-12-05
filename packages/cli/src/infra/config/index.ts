@@ -2,27 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { cwd } from "node:process";
 
+import {
+  LocalConfigFileSchema,
+  localConfigFrom,
+  ProcessRecipeSchema,
+} from "@devver/server";
 import { Data, Schema } from "effect";
 import { dump, load } from "js-yaml";
 
+import { cliMessages } from "../../core/messages/cli";
+import { errorMessages } from "../../core/messages/errors";
 import type { ProjectDetection } from "./detect";
-
-const CommandSchema = Schema.String.pipe(
-  Schema.check(
-    Schema.isNonEmpty(),
-    Schema.isTrimmed(),
-    Schema.isPattern(/\S/u),
-    Schema.isPattern(/^[^"'`$;&|<>(){}\\\r\n]+$/u)
-  )
-);
-const RunCommandSchema = Schema.String.pipe(
-  Schema.check(
-    Schema.isNonEmpty(),
-    Schema.isTrimmed(),
-    Schema.isPattern(/\S/u),
-    Schema.isPattern(/^(?:[^"'`$;&|<>(){}\\\r\n]|\$\{PORT\})+$/u)
-  )
-);
 
 const ServiceConfigSchema = Schema.Struct({
   root: Schema.optional(Schema.String),
@@ -49,25 +39,14 @@ const StaticConfigFileSchema = Schema.Struct({
   }),
 });
 
-const ProcessConfigFileSchema = Schema.Struct({
-  process: Schema.Struct({
-    install: Schema.optional(CommandSchema),
-    build: Schema.optional(CommandSchema),
-    run: RunCommandSchema,
-  }),
-});
-
 const DevverConfigFileSchema = Schema.Union([
   CloudConfigFileSchema,
-  StaticConfigFileSchema,
-  ProcessConfigFileSchema,
+  LocalConfigFileSchema,
 ]);
 
 export type ServiceConfig = typeof ServiceConfigSchema.Type;
 export type DevverConfigFile = typeof DevverConfigFileSchema.Type;
-export type LocalConfigFile =
-  | typeof StaticConfigFileSchema.Type
-  | typeof ProcessConfigFileSchema.Type;
+export type LocalConfigFile = typeof LocalConfigFileSchema.Type;
 
 interface ProcessRecipeDraft {
   readonly process: { readonly run: string };
@@ -96,12 +75,17 @@ export function readConfigFile(root?: string): DevverConfigFile | null {
   try {
     parsed = load(content);
   } catch {
-    throw new Error(`Invalid YAML in ${configPath}`);
+    throw new Error(errorMessages.config.invalidYaml({ path: configPath }));
   }
   try {
-    return decodeDevverConfigFile(parsed);
+    const file = Schema.decodeUnknownSync(
+      Schema.Record(Schema.String, Schema.Unknown)
+    )(parsed);
+    return "project" in file
+      ? decodeDevverConfigFile(file)
+      : localConfigFrom(file);
   } catch {
-    throw new Error(`Invalid devver config in ${configPath}`);
+    throw new Error(errorMessages.config.invalid({ path: configPath }));
   }
 }
 
@@ -111,8 +95,7 @@ export function suggestedLocalConfig(
   const [project] = detection.projects;
   if (detection.projects.length !== 1 || project?.root !== ".") {
     throw new InitAbortError({
-      message:
-        "This workspace has multiple projects. Devver can't create a local config for them yet. No config was written.",
+      message: errorMessages.config.multipleProjects,
     });
   }
   if (project.stack.category === "static") {
@@ -121,8 +104,7 @@ export function suggestedLocalConfig(
   const { packageManager, scripts } = project;
   if (packageManager === undefined || project.stack.framework === null) {
     throw new InitAbortError({
-      message:
-        "Devver couldn't derive a complete process recipe from this project. Add a reviewed .devver.yaml manually. No config was written.",
+      message: errorMessages.config.unknownRunCommand,
     });
   }
   return {
@@ -130,6 +112,35 @@ export function suggestedLocalConfig(
       run: scripts?.dev === undefined ? "" : `${packageManager} run dev`,
     },
   };
+}
+
+export function serializeConfigFile(
+  config: LocalConfigFile | ProjectDetection
+): string {
+  const localConfig =
+    "projects" in config ? suggestedLocalConfig(config) : config;
+  if ("process" in localConfig && localConfig.process !== undefined) {
+    if (localConfig.process.run.trim() === "") {
+      throw new InitAbortError({
+        message: errorMessages.config.runRequired,
+      });
+    }
+    try {
+      Schema.decodeSync(ProcessRecipeSchema)(localConfig.process);
+    } catch {
+      throw new InitAbortError({
+        message: errorMessages.config.invalidProcessCommand,
+      });
+    }
+  }
+  try {
+    localConfigFrom(localConfig);
+  } catch {
+    throw new InitAbortError({
+      message: errorMessages.config.invalidLocal,
+    });
+  }
+  return dump(localConfig, { noRefs: true });
 }
 
 export function writeConfigFile(
@@ -143,25 +154,8 @@ export function writeConfigFile(
     readConfigFile(targetDir);
     return;
   }
-  const localConfig =
-    "projects" in config ? suggestedLocalConfig(config) : config;
-  if ("process" in localConfig) {
-    if (localConfig.process.run.trim() === "") {
-      throw new InitAbortError({
-        message: "A run command is required. No config was written.",
-      });
-    }
-    try {
-      Schema.decodeSync(ProcessConfigFileSchema)(localConfig);
-    } catch {
-      throw new InitAbortError({
-        message:
-          "Process commands must be plain executable arguments without shell operators or quoting. No config was written.",
-      });
-    }
-  }
-  fs.writeFileSync(configPath, dump(localConfig, { noRefs: true }), {
+  fs.writeFileSync(configPath, serializeConfigFile(config), {
     flag: "wx",
   });
-  console.log(`\nConfig written to ${configPath}`);
+  console.log(cliMessages.init.configWritten({ path: configPath }));
 }

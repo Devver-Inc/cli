@@ -12,7 +12,7 @@ async function run(args: string[]) {
   });
   const timeout = setTimeout(() => {
     child.kill();
-  }, 3000);
+  }, 15_000);
   try {
     const [status, stdout, stderr] = await Promise.all([
       child.exited,

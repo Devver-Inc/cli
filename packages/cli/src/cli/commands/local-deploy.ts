@@ -5,29 +5,34 @@ import { openBrowser } from "../../infra/auth/browser";
 import type { LocalTargetSchema } from "../../infra/config/api";
 import { withLocalApi } from "../api";
 import { getCurrentCommit, getRepositoryRoot } from "../git";
+import { withSpinner } from "../spinner";
 
 const MILLISECONDS = 1000;
 
 export const localDeploy = (
   target: typeof LocalTargetSchema.Type,
   verbose: boolean,
-  open: boolean
+  open: boolean,
+  service?: string
 ) =>
   withLocalApi(
     target,
     Effect.gen(function* () {
-      const source = yield* getRepositoryRoot;
-      const commit = yield* getCurrentCommit;
+      const { source, commit } = yield* Effect.all({
+        source: getRepositoryRoot,
+        commit: getCurrentCommit,
+      }).pipe(Effect.withSpan("deploy.git"));
       if (verbose) {
         yield* Console.log(
           `\n  Deploying to ${target.name} (${target.instanceId})\n    Repository: ${source}\n    Commit: ${commit}`
         );
       }
-      yield* Console.log(
-        "  ⚠ Local deployments are not sandboxed: deployed code runs with your own user's access."
-      );
       const start = performance.now();
-      const deployment = yield* createLocalDeployment({ source, commit });
+      const deployment = yield* createLocalDeployment({
+        source,
+        commit,
+        service,
+      }).pipe(Effect.withSpan("deploy.api"), withSpinner("Deploying", "local"));
       if (verbose) {
         yield* Console.log(
           `\nDeployment ready (${((performance.now() - start) / MILLISECONDS).toFixed(1)}s)`
@@ -38,6 +43,16 @@ export const localDeploy = (
         yield* Console.log("\nDeployment ready");
       }
       yield* Console.log(`    App URL: ${deployment.url}`);
+      if (deployment.composition !== undefined) {
+        yield* Console.log(
+          `    Service: ${deployment.composition.appName}/${deployment.composition.serviceName}`
+        );
+        for (const pin of deployment.composition.pins) {
+          yield* Console.log(
+            `    Depends on ${pin.service}: ${pin.deploymentId}`
+          );
+        }
+      }
       if (
         open &&
         !(yield* Effect.promise(async () => openBrowser(deployment.url)))

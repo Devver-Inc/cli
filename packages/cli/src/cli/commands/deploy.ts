@@ -1,4 +1,4 @@
-import { Console, Data, Effect } from "effect";
+import { Console, Data, Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
 import {
@@ -26,6 +26,7 @@ import {
   pushBranch,
 } from "../git";
 import { Prompt } from "../prompts";
+import { withSpinner } from "../spinner";
 import { localDeploy } from "./local-deploy";
 
 class DeploymentError extends Data.TaggedError("DeploymentError")<{
@@ -56,14 +57,14 @@ const resolveRepository = Effect.gen(function* () {
       { value: "new_repo", label: "Create a new repository" },
     ],
   });
-  if (choice === "Canceled") {
+  if (choice === Prompt.cancelled) {
     return yield* new DeploymentError({
       message: "Repository selection cancelled.",
     });
   }
   if (choice === "new_repo") {
     const name = yield* Prompt.input("What is the name of the new repository?");
-    if (name === "" || name === "Canceled") {
+    if (name === "" || name === Prompt.cancelled) {
       return yield* new DeploymentError({
         message: "Repository creation cancelled.",
       });
@@ -87,7 +88,7 @@ const resolveRepository = Effect.gen(function* () {
 const readDbName = (message: string) =>
   Prompt.input(message).pipe(
     Effect.map((name) =>
-      name !== "" && name !== "Canceled" ? { MONGO_URL: name } : undefined
+      name !== "" && name !== Prompt.cancelled ? { MONGO_URL: name } : undefined
     )
   );
 
@@ -113,7 +114,7 @@ export const resolveDbLinks = (projectId: string) =>
         message: "Would you like to specify a database name?",
         options: Prompt.Questions.YNOpts,
       });
-      if (create !== "Yes") {
+      if (create !== true) {
         return undefined;
       }
       return yield* readDbName("Database name for MONGO_URL");
@@ -129,7 +130,7 @@ export const resolveDbLinks = (projectId: string) =>
         { value: "__skip__", label: "Skip database linking" },
       ],
     });
-    if (choice === "Canceled" || choice === "__skip__") {
+    if (choice === Prompt.cancelled || choice === "__skip__") {
       return undefined;
     }
     return choice === "__new__"
@@ -138,7 +139,9 @@ export const resolveDbLinks = (projectId: string) =>
   });
 
 const cloudDeploy = Effect.gen(function* () {
-  const config = yield* Effect.try(() => readConfigFile());
+  const config = yield* Effect.try(() => readConfigFile()).pipe(
+    Effect.withSpan("deploy.config")
+  );
   if (config === null) {
     return yield* new DeploymentError({
       message: "Config file not found. Run 'devver init' to create one.",
@@ -150,25 +153,30 @@ const cloudDeploy = Effect.gen(function* () {
         "Local config is only supported for local deployments. Select a local server with 'devver attach' before deploying.",
     });
   }
-  yield* checkForGitRepo;
+  yield* checkForGitRepo.pipe(Effect.withSpan("deploy.git"));
   const { projectId, repoName, pushUrl } = yield* resolveRepository;
-  const branch = yield* getCurrentBranch;
-  const remoteBranchExists = yield* checkRemoteBranch(pushUrl, branch);
-  yield* checkForConflicts(pushUrl, branch, remoteBranchExists);
-  const commit = yield* getCurrentCommit;
+  const { branch, commit } = yield* Effect.gen(function* () {
+    const current = yield* getCurrentBranch;
+    const remoteBranchExists = yield* checkRemoteBranch(pushUrl, current);
+    yield* checkForConflicts(pushUrl, current, remoteBranchExists);
+    return { branch: current, commit: yield* getCurrentCommit };
+  }).pipe(Effect.withSpan("deploy.git"));
   yield* Console.log(
-    `\n  Deployment Summary:\n    Repository: ${repoName}\n    Branch: ${branch}\n    Commit: ${commit.slice(0, 7)}\n    Push URL: ${pushUrl}`
+    `\n  Deployment Summary:\n    Repository: ${repoName}\n    Branch: ${branch}\n    Commit: ${commit.slice(0, 7)}`
   );
   const confirm = yield* Prompt.select({
     message: "Proceed with deployment?",
     options: Prompt.Questions.YNOpts,
   });
-  if (confirm !== "Yes") {
+  if (confirm !== true) {
     yield* Console.log("Deployment cancelled.");
     // oxlint-disable-next-line typescript/consistent-return -- Declined confirmation stops before pushing the branch.
     return;
   }
-  yield* pushBranch(pushUrl, branch);
+  yield* pushBranch(pushUrl, branch).pipe(
+    Effect.withSpan("deploy.push"),
+    withSpinner("Pushing", "cloud")
+  );
   yield* Console.log(`Successfully pushed to ${repoName}`);
   const env = mergeEnv(config.env ?? {}, getDeploymentEnv(repoName));
   const dbLinks = yield* resolveDbLinks(projectId);
@@ -180,7 +188,7 @@ const cloudDeploy = Effect.gen(function* () {
     service: config.services,
     env: Object.keys(env).length === 0 ? undefined : env,
     dbLinks,
-  });
+  }).pipe(Effect.withSpan("deploy.api"), withSpinner("Deploying", "cloud"));
   yield* Console.log(
     `Deployment created successfully! (${((performance.now() - start) / 1000).toFixed(1)}s)`
   );
@@ -198,12 +206,26 @@ export const deploy = Command.make(
   {
     verbose: Flag.Boolean("verbose").pipe(Flag.withDefault(false)),
     open: Flag.Boolean("open").pipe(Flag.withDefault(false)),
+    service: Flag.String("service").pipe(Flag.optional),
   },
-  ({ verbose, open }) =>
+  ({ verbose, open, service }) =>
     Effect.gen(function* () {
-      const target = (yield* Effect.tryPromise(readConfig))["local-target"];
+      const target = (yield* Effect.tryPromise(readConfig).pipe(
+        Effect.withSpan("deploy.config")
+      ))["local-target"];
       if (target !== undefined) {
-        return yield* localDeploy(target, verbose, open);
+        return yield* localDeploy(
+          target,
+          verbose,
+          open,
+          Option.getOrUndefined(service)
+        );
+      }
+      if (Option.isSome(service)) {
+        return yield* new DeploymentError({
+          message:
+            "--service is only supported for local deployments. Select a local server with 'devver attach' first.",
+        });
       }
       if (open) {
         return yield* new DeploymentError({

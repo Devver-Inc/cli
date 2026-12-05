@@ -1,13 +1,11 @@
-import type { DaemonSlot, DaemonSpec } from "../deployment-host";
+import type { DaemonSlot } from "../deployment-host";
 
 export interface WorkloadTarget extends DaemonSlot {
   readonly worktree: string;
-}
-
-// Resolve only committed content; failures must not expose paths or secrets.
-export interface WorkloadKind {
-  readonly name: string;
-  readonly resolve: (target: WorkloadTarget) => Promise<DaemonSpec>;
+  readonly root?: string | undefined;
+  readonly buildEnv?: Readonly<Record<string, string>> | undefined;
+  readonly runtimeEnv?: Readonly<Record<string, string>> | undefined;
+  readonly fnoxConfigDirectory?: string | undefined;
 }
 
 export type { DaemonSlot, DaemonSpec } from "../deployment-host";

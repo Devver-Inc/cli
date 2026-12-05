@@ -1,6 +1,6 @@
 {
   "name": "devver-workspace",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Deploy and try your app in seconds",
   "keywords": [
@@ -34,7 +34,6 @@
     "lint:boundaries": "bun run scripts/check-boundaries.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test --timeout 30000",
-    "test:fast": "bun test packages --timeout 30000",
     "fix": "ultracite fix",
     "sync:version": "bun run scripts/sync-version.ts",
     "check:version": "bun run scripts/sync-version.ts --check",

@@ -9,8 +9,10 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 
+import type { HostFailure } from "./deployment/failures";
+import { attemptHost } from "./deployment/failures";
 import { execute } from "./exec";
 import { allocatePort } from "./pitchfork/loopback-port";
 import type { DaemonSpec } from "./pitchfork/manifest";
@@ -56,7 +58,6 @@ async function invokeTool(
 }
 
 async function stateDirectories(instanceDirectory: string) {
-  // Unix socket paths have a ~104-byte limit.
   const key = createHash("sha256")
     .update(await realpath(instanceDirectory))
     .digest("hex")
@@ -135,14 +136,19 @@ export async function openDeploymentHost(options: {
     });
     writtenProxyPort = proxyPort;
   };
+  let manifestWrites: Promise<void> = Promise.resolve();
   const writeManifest = async (proxyPort = manifestProxyPort) => {
-    const text = manifestText({ daemons, instanceDirectory, proxyPort });
-    if (proxyPort !== 0) {
-      await writeProxySettings(proxyPort);
-    }
-    const staged = `${manifest}.staging`;
-    await writeFile(staged, text, { mode: PRIVATE_FILE });
-    await rename(staged, manifest);
+    const write = manifestWrites.then(async () => {
+      const text = manifestText({ daemons, instanceDirectory, proxyPort });
+      if (proxyPort !== 0) {
+        await writeProxySettings(proxyPort);
+      }
+      const staged = `${manifest}.staging`;
+      await writeFile(staged, text, { mode: PRIVATE_FILE });
+      await rename(staged, manifest);
+    });
+    manifestWrites = write.catch(() => undefined);
+    return write;
   };
   await writeManifest();
 
@@ -153,7 +159,6 @@ export async function openDeploymentHost(options: {
         ? options.proxyPort
         : await allocatePort();
     await writeManifest(candidate);
-    // Auto-start loses the state directory; a forced start can race shutdown.
     const started = await run(["supervisor", "start", "--force"])
       .then(() => true)
       .catch(() => false);
@@ -167,7 +172,6 @@ export async function openDeploymentHost(options: {
     throw new Error("The packaged proxy did not answer on a loopback port");
   }
   manifestProxyPort = proxyPort;
-  // Pitchfork does not discover generated manifests without registration.
   try {
     await run(["config", "add", manifest, "--dir", instanceDirectory]);
   } catch {
@@ -180,7 +184,6 @@ export async function openDeploymentHost(options: {
     proxyPort,
     url: (deploymentId: string) =>
       `http://${safeDeploymentId(deploymentId)}.${label}.localhost:${proxyPort}/`,
-    // Reserve ports until withdrawal; probes can reuse ports before daemons bind.
     reserve: async (deploymentId: string): Promise<DaemonSlot> => {
       const id = safeDeploymentId(deploymentId);
       const taken = new Set([
@@ -251,4 +254,49 @@ export async function openDeploymentHost(options: {
   };
 }
 
-export type DeploymentHost = Awaited<ReturnType<typeof openDeploymentHost>>;
+export interface OpenedDeploymentHost {
+  readonly reserve: (deploymentId: string) => Promise<DaemonSlot>;
+  readonly publish: (deploymentId: string, spec: DaemonSpec) => Promise<void>;
+  readonly withdraw: (deploymentId: string) => Promise<void>;
+  readonly close: () => Promise<void>;
+  readonly proxyPort: number;
+  readonly url: (deploymentId: string) => string;
+}
+
+export interface HostService {
+  readonly reserve: (
+    deploymentId: string
+  ) => Effect.Effect<DaemonSlot, HostFailure>;
+  readonly publish: (
+    deploymentId: string,
+    spec: DaemonSpec
+  ) => Effect.Effect<void, HostFailure>;
+  readonly withdraw: (deploymentId: string) => Effect.Effect<void>;
+  readonly url: (deploymentId: string) => string;
+  readonly proxyPort: number;
+}
+
+export const DeploymentHost = Context.Service<HostService>(
+  "devver/server/DeploymentHost"
+);
+
+export const hostService = (
+  opened: Pick<
+    OpenedDeploymentHost,
+    "reserve" | "publish" | "withdraw" | "url" | "proxyPort"
+  >
+): HostService => ({
+  reserve: (deploymentId) =>
+    attemptHost(async () => await opened.reserve(deploymentId)),
+  publish: (deploymentId, spec) =>
+    attemptHost(async () => {
+      await opened.publish(deploymentId, spec);
+    }),
+  withdraw: (deploymentId) =>
+    Effect.promise(async () => {
+      await opened.withdraw(deploymentId).catch(() => undefined);
+      return undefined;
+    }),
+  url: (deploymentId) => opened.url(deploymentId),
+  proxyPort: opened.proxyPort,
+});

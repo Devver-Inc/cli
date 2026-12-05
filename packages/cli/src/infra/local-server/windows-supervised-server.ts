@@ -2,26 +2,23 @@ import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import pkg from "../../../../../package.json" with { type: "json" };
-import { instanceParent, loadInstance } from "../../../../server/identity";
 import {
+  instanceParent,
+  loadInstance,
   verifyWindowsPrivate,
   windowsPrivateDirectories,
-} from "../../../../server/windows-acl";
+} from "@devver/server";
+
+import pkg from "../../../../../package.json" with { type: "json" };
 import { execute } from "../util/exec";
 import { isAlreadyExists } from "../util/fs-errors";
 import { availablePort } from "./loopback";
 import { verifyIdentity } from "./target";
 
 const READINESS_MS = 20_000;
-// Windows command-line quoting: double any backslashes that precede a quote or
-// end the value, and escape embedded quotes.
 const QUOTED = /(?<slashes>\\*)"/gu;
 const TRAILING_SLASHES = /\\+$/u;
 
-// Get-ScheduledTask surfaces State and MultipleInstances either as generated
-// enums or as their documented numeric CIM values depending on the host, so
-// both spellings of the same contract are accepted.
 const TASK_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 $task = $env:DEVVER_TASK
@@ -124,8 +121,6 @@ async function pinServer(parent: string, instanceId: string) {
   const pinnedInstance = join(version, instanceId);
   await windowsPrivateDirectories(installations, version, pinnedInstance);
   const npm = process.versions.bun === undefined;
-  // The npm CLI is split into ESM chunks beside dist/servers; argv[1] may
-  // be the extensionless npm bin shim rather than dist/cli.mjs.
   const sourceRoot = npm ? import.meta.dirname : dirname(process.execPath);
   const serverName = npm ? "server.mjs" : "devver-server.exe";
   for (const name of [
@@ -169,8 +164,6 @@ async function pinServer(parent: string, instanceId: string) {
 }
 
 function quote(value: string) {
-  // Task Scheduler hands the argument string to the target process, which
-  // parses it with Windows command-line rules.
   const escaped = value
     .replaceAll(QUOTED, '$<slashes>$<slashes>\\"')
     .replace(TRAILING_SLASHES, (slashes) => slashes + slashes);

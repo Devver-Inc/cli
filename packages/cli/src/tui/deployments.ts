@@ -4,14 +4,25 @@ export function visibleDeployments(
   deployments: readonly LocalDeploymentStatus[],
   repositoryId: string | undefined
 ): readonly LocalDeploymentStatus[] {
-  return repositoryId === undefined
-    ? deployments
-    : deployments.filter(
-        (deployment) => deployment.repositoryId === repositoryId
-      );
+  if (repositoryId === undefined) {
+    return deployments;
+  }
+  const apps = new Set(
+    deployments
+      .filter((deployment) => deployment.repositoryId === repositoryId)
+      .flatMap((deployment) => deployment.appId ?? [])
+  );
+  return deployments.filter(
+    (deployment) =>
+      deployment.repositoryId === repositoryId ||
+      (deployment.appId !== undefined && apps.has(deployment.appId))
+  );
 }
 
-export interface FlatDeployment {
+export interface FlatDeployment extends Pick<
+  LocalDeploymentStatus,
+  "appId" | "appName" | "serviceName" | "dependencies"
+> {
   readonly id: string;
   readonly displayName: string | null | undefined;
   readonly parentId: string | undefined;

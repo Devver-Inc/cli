@@ -7,6 +7,7 @@ import {
 } from "effect/http";
 import type { HttpBody, HttpClientError } from "effect/http";
 
+import { errorMessages } from "../../core/messages/errors";
 import {
   BackendErrorBodySchema,
   errorCode,
@@ -83,7 +84,9 @@ const checkStatus = (
 
         const options = {
           status: response.status,
-          message: detail ?? `Request failed with status ${response.status}`,
+          message:
+            detail ??
+            errorMessages.request.failedWithStatus({ status: response.status }),
         };
         return yield* code === undefined
           ? new ApiError(options)

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -13,6 +14,129 @@ import { join } from "node:path";
 
 const repo = join(import.meta.dir, "..");
 const cli = join(repo, "packages/cli/src/cli/index.ts");
+
+for (const shell of ["bash", "zsh", "fish"] as const) {
+  test(`installs ${shell} completions with a safe preview and idempotent startup`, () => {
+    const home = mkdtempSync(join(tmpdir(), "devver shell's home-"));
+    try {
+      const bin = join(home, "bin");
+      const env = {
+        ...process.env,
+        HOME: home,
+        SHELL: `/bin/${shell}`,
+        ZDOTDIR: join(home, "zsh config"),
+        XDG_DATA_HOME: join(home, 'data $cash `tick "quote" \\slash'),
+        XDG_CONFIG_HOME: join(home, "config"),
+        PATH: `${bin}:${process.env.PATH ?? ""}`,
+      };
+      mkdirSync(env.ZDOTDIR);
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, "devver"),
+        `#!/bin/sh\nexec '${process.execPath}' run '${cli}' "$@"\n`,
+        { mode: 0o700 }
+      );
+      const rc =
+        shell === "zsh" ? join(env.ZDOTDIR, ".zshrc") : join(home, ".bashrc");
+      const original = "export DEVVER_EXISTING_SETTING=preserved\n";
+      writeFileSync(rc, original);
+      const run = (...args: string[]) =>
+        spawnSync("bun", ["run", cli, "completions", "install", ...args], {
+          env,
+          encoding: "utf-8",
+        });
+      const file =
+        shell === "fish"
+          ? join(env.XDG_CONFIG_HOME, "fish/completions/devver.fish")
+          : join(
+              env.XDG_DATA_HOME,
+              "devver/completions",
+              shell === "zsh" ? "_devver" : "devver.bash"
+            );
+      const preview = run("--dry-run");
+      expect(preview.status, preview.stderr).toBe(0);
+      expect(preview.stdout).toContain(`~/${file.slice(home.length + 1)}`);
+      expect(existsSync(file)).toBe(false);
+      expect(readFileSync(rc, "utf-8")).toBe(original);
+      const refused = run();
+      expect(refused.status).not.toBe(0);
+      expect(existsSync(file)).toBe(false);
+      const installed = run("--yes");
+      expect(installed.status, installed.stderr).toBe(0);
+      const generated = spawnSync("bun", ["run", cli, "--completions", shell], {
+        env,
+        encoding: "utf-8",
+      });
+      expect(readFileSync(file, "utf-8").trimEnd()).toBe(
+        generated.stdout.trimEnd()
+      );
+      const before = readFileSync(rc, "utf-8");
+      expect(before).toStartWith(original);
+      const repeated = run("--yes");
+      expect(repeated.status, repeated.stderr).toBe(0);
+      expect(repeated.stdout).toContain("already installed");
+      expect(readFileSync(rc, "utf-8")).toBe(before);
+      writeFileSync(file, "outdated completion script\n");
+      const refreshed = run("--yes");
+      expect(refreshed.status, refreshed.stderr).toBe(0);
+      expect(readFileSync(file, "utf-8").trimEnd()).toBe(
+        generated.stdout.trimEnd()
+      );
+      expect(readFileSync(rc, "utf-8")).toBe(before);
+      if (shell === "bash") {
+        for (const flags of ["-ic", "-lic"]) {
+          const completed = spawnSync(
+            "bash",
+            [
+              flags,
+              `COMP_WORDS=(devver dep); COMP_CWORD=1; COMP_LINE="devver dep"; COMP_POINT=10; _devver devver dep devver; printf "%s\\n" "\${COMPREPLY[@]}"`,
+            ],
+            { env, encoding: "utf-8" }
+          );
+          expect(completed.status, completed.stderr).toBe(0);
+          expect(completed.stdout.trim()).toBe("deploy");
+        }
+      } else if (Bun.which(shell) !== null) {
+        const command =
+          shell === "fish"
+            ? 'complete -C "devver dep"'
+            : "print -r -- $_comps[devver]";
+        const completed = spawnSync(shell, ["-ic", command], {
+          env,
+          encoding: "utf-8",
+        });
+        expect(completed.status, completed.stderr).toBe(0);
+        expect(completed.stdout).toContain(
+          shell === "fish" ? "deploy" : "_devver"
+        );
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+}
+
+test("unsupported shell detection fails without writing files", () => {
+  const home = mkdtempSync(join(tmpdir(), "devver-shell-unsupported-"));
+  try {
+    const result = spawnSync(
+      "bun",
+      ["run", cli, "completions", "install", "--yes"],
+      {
+        env: { ...process.env, HOME: home, SHELL: "/bin/unknown" },
+        encoding: "utf-8",
+      }
+    );
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("Cannot detect a supported shell");
+    expect(existsSync(join(home, ".local/share/devver/completions"))).toBe(
+      false
+    );
+    expect(existsSync(join(home, ".zshrc"))).toBe(false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
 
 for (const shell of ["bash", "zsh", "fish"] as const) {
   test(`generates ${shell} completions without starting the TUI`, () => {
@@ -39,7 +163,7 @@ for (const shell of ["bash", "zsh", "fish"] as const) {
         "bash",
         [
           "-c",
-          'source /dev/stdin; COMP_WORDS=(devver dep); COMP_CWORD=1; COMP_LINE="devver dep"; COMP_POINT=10; _devver; declare -p COMPREPLY',
+          'source /dev/stdin; COMP_WORDS=(devver dep); COMP_CWORD=1; COMP_LINE="devver dep"; COMP_POINT=10; _devver devver dep devver; declare -p COMPREPLY',
         ],
         { input: script, encoding: "utf-8" }
       );
@@ -88,7 +212,7 @@ test("Bash completes saved server names offline", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('"alpha"');
     const deploymentId = "bbffbbcc-1122-4433-8899-aabbccddeeff";
-    const config = join(directory, "devver", "config");
+    const config = join(directory, "devver", "cli-state");
     mkdirSync(config, { recursive: true });
     const target = {
       name: "alpha",
@@ -98,7 +222,7 @@ test("Bash completes saved server names offline", () => {
       controlProtocolVersion: 1,
     };
     writeFileSync(
-      join(config, "cli"),
+      join(config, "config%2Fcli"),
       JSON.stringify({ "local-target": target })
     );
     const save = spawnSync(
@@ -126,7 +250,7 @@ test("Bash completes saved server names offline", () => {
     expect(merged.stdout).toContain(deploymentId);
     expect(merged.stdout).not.toContain("ccffbbcc-1122-4433-8899-aabbccddeeff");
     writeFileSync(
-      join(config, "cli"),
+      join(config, "config%2Fcli"),
       JSON.stringify({
         "local-target": {
           ...target,
