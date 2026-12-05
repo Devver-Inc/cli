@@ -2,6 +2,7 @@ import { Context, Effect } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { DeployFailure } from "../api";
+import type { GitService } from "../git-source";
 import { prepareProcess, ProcessPrepareFailure } from "../workloads/process";
 import { prepareStaticSite } from "../workloads/static";
 import type { StaticPrepareFailure } from "../workloads/static";
@@ -15,7 +16,11 @@ export interface WorkloadPreparer {
   readonly prepare: (
     specification: DeploymentSpecification,
     target: WorkloadTarget
-  ) => Effect.Effect<DaemonSpec, DeployFailure, ChildProcessSpawner>;
+  ) => Effect.Effect<
+    DaemonSpec,
+    DeployFailure,
+    ChildProcessSpawner | GitService
+  >;
 }
 
 export const DeploymentType = Context.Service<WorkloadPreparer>(

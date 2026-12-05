@@ -8,7 +8,6 @@ import type { SchemaError } from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
-import type { EngineError } from "../engine";
 import { DeployFailure, MergeRejected } from "./api";
 import type { DeploymentResponse } from "./api";
 import {
@@ -44,6 +43,7 @@ import {
 import type { EnginesService } from "./deployment/resources";
 import { specificationOf, withDefaultIntent } from "./deployment/specification";
 import type { DeploymentSpecification } from "./deployment/specification";
+import type { EngineError } from "./engine/engine";
 import { Git, gitFailureFor, openGit } from "./git-source";
 import type { GitService } from "./git-source";
 import {

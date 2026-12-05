@@ -67,7 +67,7 @@ const list = Command.make("list", {}, () =>
         label: org.id === selected?.id ? `${org.name} (current)` : org.name,
       })),
     });
-    if (choice === "Canceled") {
+    if (choice === Prompt.cancelled) {
       yield* Prompt.outro("Organization selection canceled");
       return;
     }

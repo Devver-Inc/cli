@@ -29,7 +29,7 @@ trap 'exit 143' TERM
 
 printf 'Feature: %s\nRepo: %s\n' "$FEATURE" "$REPO" | tee "$PROOF/actions.txt"
 (cd "$REPO" && bun run scripts/build-npm-fixture.ts) > "$PROOF/build.log" 2>&1
-bun run "$REPO/packages/server/src/index.ts" "$NAME" 0 > "$RUN/server.log" 2>&1 &
+bun run "$REPO/packages/server/src/main.ts" "$NAME" 0 > "$RUN/server.log" 2>&1 &
 SERVER_PID=$!
 URL=
 for _ in {1..100}; do

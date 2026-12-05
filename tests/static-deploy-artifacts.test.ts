@@ -19,11 +19,11 @@ import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { windowsServersDirectory } from "@devver/server";
+import { stopDeploymentHost } from "@devver/server/main";
 import { Schema } from "effect";
 
 import pkg from "../package.json";
-import { stopDeploymentHost } from "../packages/server";
-import { windowsServersDirectory } from "../packages/server/windows-acl";
 
 const repo = join(import.meta.dir, "..");
 const onWindows = process.platform === "win32";
@@ -331,7 +331,13 @@ async function failedDeployments(
   first: App,
   second: App
 ) {
-  const configFile = join(ws.root, "data", "devver", "config", "cli");
+  const configFile = join(
+    ws.root,
+    "data",
+    "devver",
+    "cli-state",
+    "config%2Fcli"
+  );
   const selected = readFileSync(configFile, "utf-8");
   const worktrees = join(instance, "worktrees");
   const originals = readdirSync(worktrees).toSorted();

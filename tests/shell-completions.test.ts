@@ -212,7 +212,7 @@ test("Bash completes saved server names offline", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('"alpha"');
     const deploymentId = "bbffbbcc-1122-4433-8899-aabbccddeeff";
-    const config = join(directory, "devver", "config");
+    const config = join(directory, "devver", "cli-state");
     mkdirSync(config, { recursive: true });
     const target = {
       name: "alpha",
@@ -222,7 +222,7 @@ test("Bash completes saved server names offline", () => {
       controlProtocolVersion: 1,
     };
     writeFileSync(
-      join(config, "cli"),
+      join(config, "config%2Fcli"),
       JSON.stringify({ "local-target": target })
     );
     const save = spawnSync(
@@ -250,7 +250,7 @@ test("Bash completes saved server names offline", () => {
     expect(merged.stdout).toContain(deploymentId);
     expect(merged.stdout).not.toContain("ccffbbcc-1122-4433-8899-aabbccddeeff");
     writeFileSync(
-      join(config, "cli"),
+      join(config, "config%2Fcli"),
       JSON.stringify({
         "local-target": {
           ...target,

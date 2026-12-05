@@ -32,6 +32,9 @@ import { tracingLayer } from "./tracing";
 import { machineTunnelLayer } from "./tunnel-machine";
 import { publicationsLayer } from "./tunnel-server";
 
+export { openDeploymentHost, stopDeploymentHost } from "./deployment-host";
+export type { DaemonSlot, DaemonSpec, DeploymentHost } from "./deployment-host";
+
 const childProcesses = NodeChildProcessSpawner.layer.pipe(
   Layer.provide(NodeFileSystem.layer),
   Layer.provide(NodePath.layer)

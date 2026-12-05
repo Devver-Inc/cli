@@ -27,7 +27,7 @@ import {
 import { availableUpdate } from "../../infra/update";
 import { versionLine } from "../../infra/version";
 import { withApiAt, withLocalApi } from "../api";
-import { getRepositoryRoot } from "../git";
+import { getRepositoryRootIfAny } from "../git";
 import { root } from "../root";
 import { switchOrganization } from "./organization";
 
@@ -43,14 +43,7 @@ export const launchTui = (project?: string, apiUrl = Option.none<string>()) =>
     );
     const checkUpdate = async () => await runWithContext(availableUpdate);
     if (local !== undefined) {
-      const repositoryRoot = yield* getRepositoryRoot.pipe(
-        Effect.asSome,
-        Effect.catchIf(
-          (error) =>
-            error.message.startsWith("This folder is not a Git repository"),
-          () => Effect.succeed(Option.none<string>())
-        )
-      );
+      const repositoryRoot = yield* getRepositoryRootIfAny;
       const repositoryId = Option.isSome(repositoryRoot)
         ? createHash("sha256")
             .update(

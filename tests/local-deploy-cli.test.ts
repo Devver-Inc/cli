@@ -19,7 +19,7 @@ import pkg from "../package.json" with { type: "json" };
 
 const repo = join(import.meta.dir, "..");
 const cli = join(repo, "packages", "cli", "src", "cli", "index.ts");
-const server = join(repo, "packages", "server", "src", "index.ts");
+const server = join(repo, "packages", "server", "src", "main.ts");
 const CONTROL_URL = /^http:\/\/127\.0\.0\.1:\d+\/api\/v1$/u;
 const APP_URL =
   /App URL: (?<url>http:\/\/(?<id>[0-9a-f-]{36})\.(?<project>[a-z0-9-]+)\.localhost:(?<port>\d+)\/)/u;

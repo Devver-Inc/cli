@@ -20,16 +20,15 @@ const repo = join(import.meta.dir, "..");
 
 function session(expiresAt: number) {
   const root = mkdtempSync(join(tmpdir(), "devver-refresh-"));
-  const data = join(root, "data", "devver");
-  mkdirSync(join(data, "logto"), { recursive: true });
-  mkdirSync(join(data, "auth"), { recursive: true });
-  writeFileSync(join(data, "auth", "currentOrganization"), "org-1");
+  const data = join(root, "data", "devver", "cli-state");
+  mkdirSync(data, { recursive: true, mode: 0o700 });
+  writeFileSync(join(data, "auth%2FcurrentOrganization"), "org-1");
   writeFileSync(
-    join(data, "logto", "idToken"),
+    join(data, "logto%2FidToken"),
     idToken({ sub: "user-1", organizations: ["org-1"] })
   );
   writeFileSync(
-    join(data, "logto", "accessToken"),
+    join(data, "logto%2FaccessToken"),
     JSON.stringify({
       "@http://localhost:9999#org-1": {
         token: "stored-token",
@@ -68,7 +67,7 @@ function probe(
     mock.module(${JSON.stringify(join(repo, "packages/cli/src/infra/auth/logto.ts"))}, () => ({
       createLogtoClient: () => fake,
     }));
-    const { getAccessToken, getShareAccessToken } = await import(${JSON.stringify(join(repo, "packages/cli/auth.ts"))});
+    const { getAccessToken, getShareAccessToken } = await import(${JSON.stringify(join(repo, "packages/cli/index.ts"))});
     const failure = async (work) => {
       try { await work(); return null; } catch (error) { return error.message; }
     };

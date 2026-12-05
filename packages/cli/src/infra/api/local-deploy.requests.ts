@@ -1,9 +1,6 @@
+import { CompositionNameSchema, CompositionSchema } from "@devver/server";
 import { Effect, Schema } from "effect";
 
-import {
-  CompositionNameSchema,
-  CompositionSchema,
-} from "../../../../server/config";
 import { ApiClient } from "./client";
 
 const DeploymentId = Schema.String.check(Schema.isUUID(4));

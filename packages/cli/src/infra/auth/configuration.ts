@@ -29,6 +29,17 @@ function httpsOrigin(value: string, setting: string): string {
 }
 
 export function authConfiguration(env: NodeJS.ProcessEnv = process.env) {
+  const legacyEndpoint = env.DEVVER_AUTH_ENDPOINT;
+  if (legacyEndpoint !== undefined && legacyEndpoint !== "") {
+    return {
+      endpoint: legacyEndpoint,
+      appId: DEFAULT_APP_ID,
+      shareApi: DEFAULT_SHARE_API,
+      shareResource: `${DEFAULT_SHARE_API}/api`,
+      resources: ["http://localhost:9999"],
+      namespace: "",
+    };
+  }
   const endpoint = `${httpsOrigin(env.DEVVER_LOGTO_ENDPOINT ?? DEFAULT_ENDPOINT, "DEVVER_LOGTO_ENDPOINT")}/`;
   const appId = env.DEVVER_LOGTO_APP_ID ?? applications.get(endpoint);
   if (appId === undefined) {

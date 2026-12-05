@@ -1,12 +1,14 @@
 import { existsSync } from "node:fs";
 import { lstat, readFile, realpath } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 
 import { Data, Effect, Schema } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import type { ProcessFailure } from "../exec";
 import { runProcess } from "../exec";
+import type { GitService } from "../git-source";
+import { Git } from "../git-source";
 import { locateAube } from "../packaged-tools";
 import type { ProcessRecipe } from "./config";
 import { bindingEnvironment } from "./environment";
@@ -106,6 +108,7 @@ const implicitInstallDirectory = (
   manager: string
 ) =>
   Effect.gen(function* () {
+    const git = yield* Git;
     const lockfile = lockfiles.get(manager);
     if (lockfile === undefined || directory === checkout) {
       return directory;
@@ -119,23 +122,8 @@ const implicitInstallDirectory = (
           insideDirectory(checkout, await realpath(file)),
         catch: () => false,
       }).pipe(Effect.orElseSucceed(() => false));
-      if (usable) {
-        const committed = yield* runProcess(
-          "git",
-          [
-            "cat-file",
-            "-e",
-            `HEAD:${relative(checkout, file).replaceAll("\\", "/")}`,
-          ],
-          {
-            cwd: checkout,
-            timeoutMs: 10_000,
-            maxBufferBytes: 1024,
-          }
-        ).pipe(Effect.match({ onFailure: () => false, onSuccess: () => true }));
-        if (committed) {
-          return candidate;
-        }
+      if (usable && (yield* git.committedPathExists(checkout, file))) {
+        return candidate;
       }
       if (candidate === checkout) {
         break;
@@ -214,7 +202,7 @@ export const prepareProcess = (
 ): Effect.Effect<
   DaemonSpec,
   ProcessPrepareFailure | ProcessFailure,
-  ChildProcessSpawner
+  ChildProcessSpawner | GitService
 > =>
   Effect.gen(function* () {
     const { install, build, run: start } = recipe;

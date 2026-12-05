@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 
+import { Schema } from "effect";
+
 const extensions = [
   ".ts",
   ".tsx",
@@ -12,6 +14,14 @@ const extensions = [
   ".cjs",
 ];
 const ignored = new Set(["node_modules", "dist", ".git"]);
+const decodeManifest = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      name: Schema.String,
+      exports: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+    })
+  )
+);
 
 function sourceFiles(root: string, directory: string): string[] {
   if (!existsSync(directory)) {
@@ -81,11 +91,36 @@ function layerViolation(file: string, target: string): string | undefined {
   return undefined;
 }
 
+function readWorkspaceExports(root: string) {
+  const exportedFiles = new Set<string>();
+  const workspaceExports = new Map<string, Map<string, string>>();
+  for (const directory of readdirSync(join(root, "packages"))) {
+    const manifest = `packages/${directory}/package.json`;
+    if (!existsSync(join(root, manifest))) {
+      continue;
+    }
+    const { name, exports } = decodeManifest(
+      readFileSync(join(root, manifest), "utf-8")
+    );
+    const entries = new Map<string, string>();
+    for (const [key, path] of Object.entries(exports ?? {})) {
+      const target = targetFile(root, manifest, path);
+      if (target !== undefined) {
+        exportedFiles.add(target);
+        entries.set(key === "." ? name : `${name}/${key.slice(2)}`, target);
+      }
+    }
+    workspaceExports.set(name, entries);
+  }
+  return { exportedFiles, workspaceExports };
+}
+
 export function checkBoundaries(root: string): string[] {
   const packages = sourceFiles(root, join(root, "packages"));
   if (packages.length === 0) {
     return ["No package source files were scanned"];
   }
+  const { exportedFiles, workspaceExports } = readWorkspaceExports(root);
   const files = [
     ...packages,
     ...sourceFiles(root, join(root, "tests")),
@@ -108,9 +143,23 @@ export function checkBoundaries(root: string): string[] {
       errors.push(`Cannot scan ${file}`);
       continue;
     }
-    const dependencies = imports
-      .map(({ path }) => targetFile(root, file, path))
-      .filter((target): target is string => target !== undefined);
+    const dependencies = imports.flatMap(({ path }) => {
+      if (path.startsWith(".")) {
+        const target = targetFile(root, file, path);
+        return target === undefined ? [] : [target];
+      }
+      const name = path.split("/", path.startsWith("@") ? 2 : 1).join("/");
+      const entries = workspaceExports.get(name);
+      if (entries === undefined) {
+        return [];
+      }
+      const target = entries.get(path);
+      if (target === undefined) {
+        errors.push(`${file} imports unexported workspace module ${path}`);
+        return [];
+      }
+      return [target];
+    });
     graph.set(file, dependencies);
     for (const target of dependencies) {
       const violation = layerViolation(file, target);
@@ -122,12 +171,14 @@ export function checkBoundaries(root: string): string[] {
       if (to === undefined) {
         continue;
       }
-      const inside = target.split("/").length > 3;
       const ownTests = file.startsWith(`packages/${to}/tests/`);
       const fixture = target.startsWith(`packages/${to}/tests/`);
       if (fixture && !ownTests) {
         errors.push(`${file} imports test fixture ${target}`);
-      } else if (inside && (from !== to || (ownTests && !fixture))) {
+      } else if (
+        !exportedFiles.has(target) &&
+        (from !== to || (ownTests && !fixture))
+      ) {
         errors.push(`${file} imports private module ${target}`);
       }
     }

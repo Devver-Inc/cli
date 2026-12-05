@@ -45,10 +45,10 @@ test("deploy explains missing Git repository and missing commit without changing
     return { status, stdout: out, stderr: err };
   };
   try {
-    const config = join(root, "devver", "config");
+    const config = join(root, "devver", "cli-state");
     mkdirSync(config, { recursive: true });
     writeFileSync(
-      join(config, "cli"),
+      join(config, "config%2Fcli"),
       JSON.stringify({
         "local-target": {
           url: "http://127.0.0.1:49152/api/v1",
@@ -86,7 +86,7 @@ test("deploy explains missing Git repository and missing commit without changing
       }).exitCode
     ).not.toBe(0);
 
-    writeFileSync(join(config, "cli"), "{}");
+    writeFileSync(join(config, "config%2Fcli"), "{}");
     const otherFailure = await run(plain, "--open");
     expect(otherFailure.status).not.toBe(0);
     expect(otherFailure.stdout).toContain("DeploymentError:");

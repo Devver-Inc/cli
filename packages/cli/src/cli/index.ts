@@ -1,10 +1,11 @@
 #!/usr/bin/env node
+import { tracingLayer } from "@devver/server";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, Layer, Option, Runtime } from "effect";
 import { CliConfig, Command, GlobalFlag } from "effect/cli";
 
 import pkg from "../../../../package.json" with { type: "json" };
-import { tracingLayer } from "../../../server/tracing";
+import { Git } from "../infra/git";
 import { versionLine } from "../infra/version";
 import { attach } from "./commands/attach";
 import { auth } from "./commands/auth";
@@ -26,13 +27,13 @@ import { server } from "./commands/server";
 import { service } from "./commands/service";
 import { tui } from "./commands/tui";
 import { unpublish } from "./commands/unpublish";
+import { update } from "./commands/update";
 import {
   deploymentIds,
   extendCompletions,
   serverNames,
 } from "./completion/scripts";
 import { root } from "./root";
-import { runUpdate } from "./update";
 
 const printExpected = (error: {
   readonly message: string;
@@ -64,6 +65,7 @@ const subcommands = [
   service,
   tui,
   unpublish,
+  update,
 ] as const;
 
 const helpTree = root.pipe(Command.withSubcommands(subcommands));
@@ -82,7 +84,7 @@ const help = Command.make("help", {}, () => showRootHelp).pipe(
 );
 
 export const cli = root.pipe(
-  Command.withHandler(({ update }) => (update ? runUpdate : showRootHelp)),
+  Command.withHandler(() => showRootHelp),
   Command.withSubcommands([...subcommands, help])
 );
 
@@ -190,7 +192,10 @@ if (
         Effect.tapErrorTag("UpdateError", printExpected),
         // @effect-diagnostics-next-line strictEffectProvide:off
         Effect.provide(
-          Layer.mergeAll(NodeServices.layer, tracingLayer("devver-cli"))
+          Layer.mergeAll(
+            Git.layer.pipe(Layer.provideMerge(NodeServices.layer)),
+            tracingLayer("devver-cli")
+          )
         )
       )
     );

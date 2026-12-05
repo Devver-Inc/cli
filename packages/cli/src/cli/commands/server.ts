@@ -1,10 +1,7 @@
+import { listInstances, readInstanceService } from "@devver/server";
 import { Console, Data, Effect, Result, Runtime } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import {
-  listInstances,
-  readInstanceService,
-} from "../../../../server/identity";
 import { listLocalDeployments } from "../../infra/api/local-deploy.requests";
 import { saveLocalDeployments } from "../../infra/completion/cache";
 import { readConfig } from "../../infra/config/api";
@@ -197,7 +194,7 @@ const remove = Command.make(
           message: `Remove ${name} and delete its deployments, history and state? This cannot be undone.`,
           options: Prompt.Questions.YNOpts,
         });
-        if (confirm !== "Yes") {
+        if (confirm !== true) {
           return yield* Console.log("Removal cancelled.");
         }
       }

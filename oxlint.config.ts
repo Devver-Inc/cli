@@ -9,7 +9,10 @@ export default defineConfig({
   jsPlugins: ["./scripts/oxlint-devver.mjs"],
   overrides: [
     {
-      files: ["packages/cli/src/cli/*.ts"],
+      files: [
+        "packages/cli/src/cli/*.ts",
+        "packages/cli/src/core/messages/cli.ts",
+      ],
       rules: { "devver/command-description": "error" },
     },
     {

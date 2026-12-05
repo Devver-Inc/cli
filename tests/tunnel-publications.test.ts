@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { OpenTunnelClientError } from "@opentunnel/client/effect";
 import { Effect, Exit, Scope as ScopeModule } from "effect";
 
-import { openDeploymentStore } from "../packages/server/deployments";
-import type { StoreService } from "../packages/server/deployments";
+import { openDeploymentStore } from "../packages/server/index";
+import type { StoreService } from "../packages/server/index";
 import { openPublications, PublishFailure } from "../packages/server/tunnel";
 import type {
   MachineTunnelService,

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { authConfiguration } from "../packages/cli/auth";
+import { authConfiguration } from "@devver-inc/cli";
 
 test("Logto settings preserve production sessions and isolate other issuers and clients", () => {
   const production = authConfiguration({});
