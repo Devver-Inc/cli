@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
-    "./main": "./src/main.ts"
+    "./main": "./src/main.ts",
+    "./tunnel": "./tunnel.ts"
   },
   "scripts": {
     "build": "bun build src/main.ts --target=node --packages=bundle --external @effect/sql-sqlite-bun/SqliteClient --minify-syntax --define DEVVER_NODE_SQLITE=true --outfile=dist/server.mjs",
@@ -14,6 +15,7 @@
     "@effect/platform-node": "4.2.0",
     "@effect/sql-sqlite-bun": "4.2.0",
     "@effect/sql-sqlite-node": "4.2.0",
+    "@opentunnel/client": "0.6.1",
     "effect": "4.2.0",
     "js-yaml": "^4.3.2",
     "smol-toml": "^1.6.0",

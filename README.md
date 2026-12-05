@@ -178,6 +178,12 @@ bun test             # full test suite
 
 `bun run build` produces standalone CLI and server executables. For a disposable local-server test, use `mise run dev-local`. Every PR needs a Changeset: `mise run bump` for a release change, or `mise run no-release` for a change without a bump. The root package version is the committed baseline; pending Changesets on `develop` determine the next planned version.
 
+### Authentication environments
+
+The CLI uses production Logto by default. Set `DEVVER_LOGTO_ENDPOINT=https://auth.dev.devver.app` to use the registered dev CLI application. `DEVVER_LOGTO_APP_ID` overrides the app ID and is required for other endpoints. The application must allow `http://localhost:9999/callback`. Sessions and selected organizations are isolated by endpoint and app ID; the default production session keeps its existing location.
+
+For the hosted tunnel development environment, use `https://auth.dev.devver.app` and its registered interactive CLI app ID. `DEVVER_SHARE_API` selects the share API origin and defaults to `https://share.dev.devver.app`; its Logto resource is that origin plus `/api`. A custom Logto endpoint or an explicit `DEVVER_SHARE_API` enables requesting that resource during login. Default production login keeps its existing resource list. These origins must use HTTPS and cannot include credentials, paths, queries, or fragments. Changing the share API does not change the selected local or cloud deployment target.
+
 `develop` carries nightly builds; `main` carries stable releases. A maintainer runs the **Release** workflow on `main` with an empty tag field to version, test, tag, and publish a new stable release. To resume a failed publish after tagging, rerun it with the existing `v*` tag. Merge its release commit back into `develop` before the next nightly. See [the release workflow](.github/workflows/release.yml) for the exact steps and [AGENTS.md](AGENTS.md) for project conventions.
 
 Found a bug or have an idea? [Open an issue](https://github.com/Devver-Inc/cli/issues).

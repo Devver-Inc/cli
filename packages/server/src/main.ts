@@ -29,6 +29,8 @@ import {
 import { deploymentHandlers, instanceHandlers } from "./handlers";
 import { loadInstance } from "./identity";
 import { tracingLayer } from "./tracing";
+import { machineTunnelLayer } from "./tunnel-machine";
+import { publicationsLayer } from "./tunnel-server";
 
 export { openDeploymentHost, stopDeploymentHost } from "./deployment-host";
 export type { DaemonSlot, DaemonSpec, DeploymentHost } from "./deployment-host";
@@ -123,7 +125,9 @@ const serveOnListener = (name: string) =>
     const deploymentStack = deploymentsLayer.pipe(
       Layer.provideMerge(deploymentCreateLayer),
       Layer.provideMerge(workflow),
+      Layer.provideMerge(publicationsLayer),
       Layer.provideMerge(instanceServices),
+      Layer.provideMerge(machineTunnelLayer),
       Layer.provideMerge(transports)
     );
     const handler = yield* HttpRouter.toHttpEffect(

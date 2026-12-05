@@ -50,5 +50,8 @@
     "oxlint-tsgolint": "^7.0.2003",
     "typescript": "7.0.2",
     "ultracite": "^7.12.4"
+  },
+  "patchedDependencies": {
+    "@opentunnel/client@0.6.1": "patches/@opentunnel%2Fclient@0.6.1.patch"
   }
 }

@@ -39,12 +39,17 @@ function plist(
     process.env.PATH === undefined
       ? ""
       : `<key>PATH</key><string>${escapeXml(process.env.PATH)}</string>`;
+  const shareApiXml =
+    process.env.DEVVER_SHARE_API === undefined ||
+    process.env.DEVVER_SHARE_API === ""
+      ? ""
+      : `<key>DEVVER_SHARE_API</key><string>${escapeXml(process.env.DEVVER_SHARE_API)}</string>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>${escapeXml(label)}</string>
 <key>ProgramArguments</key><array>${argumentsXml}</array>
-<key>EnvironmentVariables</key><dict><key>XDG_DATA_HOME</key><string>${escapeXml(data)}</string>${pathXml}</dict>
+<key>EnvironmentVariables</key><dict><key>XDG_DATA_HOME</key><string>${escapeXml(data)}</string>${pathXml}${shareApiXml}</dict>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ThrottleInterval</key><integer>30</integer>
 <key>StandardOutPath</key><string>${escapeXml(join(directory, "server.log"))}</string>

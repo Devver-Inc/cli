@@ -1,5 +1,5 @@
 import { lstat, mkdir } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { execute } from "./exec";
 import { isAlreadyExists } from "./fs-errors";
@@ -220,6 +220,37 @@ export async function existingWindowsServersDirectory(): Promise<
     throw new Error("Windows local application data directory is unavailable");
   }
   const directory = join(root, "servers");
+  try {
+    await lstat(directory);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+  await verifyWindowsPrivate({ path: directory, kind: "directory" });
+  return directory;
+}
+
+const TUNNEL_DIRECTORY = "tunnel";
+
+export async function windowsTunnelDirectory() {
+  requireWindows();
+  const parent = await windowsServersDirectory();
+  const directory = join(dirname(parent), TUNNEL_DIRECTORY);
+  await windowsPrivateDirectories(directory);
+  return directory;
+}
+
+export async function existingWindowsTunnelDirectory(): Promise<
+  string | undefined
+> {
+  requireWindows();
+  const parent = await existingWindowsServersDirectory();
+  if (parent === undefined) {
+    return undefined;
+  }
+  const directory = join(dirname(parent), TUNNEL_DIRECTORY);
   try {
     await lstat(directory);
   } catch (error) {

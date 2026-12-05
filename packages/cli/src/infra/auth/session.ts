@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Data, Deferred, Effect, Schema } from "effect";
 
 import { Storage } from "../storage";
+import { authConfiguration, authStatePath } from "./configuration";
 import { createLogtoClient } from "./logto";
 import { CallbackPage } from "./page";
 
@@ -104,13 +105,21 @@ export async function getAccessTokenFor(
   return await client.getAccessToken(API_RESOURCE, targetOrgId);
 }
 
+export async function getShareAccessToken(): Promise<string | null> {
+  const { client } = withNavigation();
+  if (!(await client.isAuthenticated())) {
+    return null;
+  }
+  return await client.getAccessToken(authConfiguration().shareResource);
+}
+
 export async function logout(): Promise<string | undefined> {
   const { client, url } = withNavigation();
   await client.signOut();
   const logoutUrl = url();
   for (const file of SESSION_FILES) {
-    if (await Storage.fileExists(file)) {
-      await Storage.deleteFile(file);
+    if (await Storage.fileExists(authStatePath(file))) {
+      await Storage.deleteFile(authStatePath(file));
     }
   }
   return logoutUrl;
