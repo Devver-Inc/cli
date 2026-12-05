@@ -12,6 +12,7 @@ const config: Bun.BuildConfig = {
   define: {
     ...buildDefines("standalone"),
     DEVVER_STANDALONE_ENTRY: "true",
+    "process.env.OPENTUI_LIBC": JSON.stringify("glibc"),
   },
 };
 const result = await Bun.build(config);
@@ -26,7 +27,7 @@ if (!result.success) {
 
 rmSync("servers", { recursive: true, force: true });
 const server = await Bun.build({
-  entrypoints: ["./packages/server/src/index.ts"],
+  entrypoints: ["./packages/server/src/main.ts"],
   compile: {
     outfile: `servers/${pkg.version}/devver-server${process.platform === "win32" ? ".exe" : ""}`,
   },

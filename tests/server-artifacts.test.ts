@@ -18,7 +18,7 @@ test("compiled standalone entrypoints run even when import.meta.main is false", 
         `devver v${pkg.version}`,
       ],
       [
-        "packages/server/src/index.ts",
+        "packages/server/src/main.ts",
         "devver-server",
         [],
         "Usage: devver-server",
@@ -39,6 +39,8 @@ test("compiled standalone entrypoints run even when import.meta.main is false", 
           "DEVVER_STANDALONE_ENTRY=true",
           "--define",
           "DEVVER_NODE_SQLITE=false",
+          "--define",
+          'process.env.OPENTUI_LIBC="glibc"',
           "--minify-syntax",
           "--external=@effect/sql-sqlite-node/SqliteClient",
         ],
@@ -51,10 +53,21 @@ test("compiled standalone entrypoints run even when import.meta.main is false", 
       const invocation = Bun.spawnSync([executable, ...args], {
         stdout: "pipe",
         stderr: "pipe",
+        timeout: 5000,
       });
       expect(
         invocation.stdout.toString() + invocation.stderr.toString()
       ).toContain(expected);
+      if (name === "devver") {
+        const help = Bun.spawnSync([executable, "--help"], {
+          stdout: "pipe",
+          stderr: "pipe",
+          timeout: 5000,
+        });
+        expect(help.exitCode, help.stderr.toString()).toBe(0);
+        expect(help.stdout.toString()).toContain("devver <subcommand> [flags]");
+        expect(help.stderr.toString()).toBe("");
+      }
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

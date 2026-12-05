@@ -29,7 +29,7 @@ trap 'exit 143' TERM
 
 printf 'Feature: %s\nRepo: %s\n' "$FEATURE" "$REPO" | tee "$PROOF/actions.txt"
 (cd "$REPO" && bun run scripts/build-npm-fixture.ts) > "$PROOF/build.log" 2>&1
-bun run "$REPO/packages/server/src/index.ts" "$NAME" 0 > "$RUN/server.log" 2>&1 &
+bun run "$REPO/packages/server/src/main.ts" "$NAME" 0 > "$RUN/server.log" 2>&1 &
 SERVER_PID=$!
 URL=
 for _ in {1..100}; do
@@ -97,7 +97,11 @@ if [[ "$FEATURE" == deploy || "$FEATURE" == tui ]]; then
     if (row?.commitSha !== process.argv[3] || row.status !== "ready") throw new Error("Persisted deployment differs from the printed result");
     console.log(JSON.stringify(row));
   ' "$XDG_DATA_HOME/devver/servers/$NAME/deployments.sqlite" "$DEPLOYMENT_ID" "$(< "$PROOF/selected-head.txt")" > "$PROOF/deployment-record.json"
-  printf 'Fetched %s and confirmed committed content and the persisted ready record.\n' "$APP_URL" | tee -a "$PROOF/actions.txt"
+  CONFIG="$XDG_DATA_HOME/devver/servers/$NAME/daemons/$DEPLOYMENT_ID/ferron.kdl"
+  [[ "$(stat -c '%a' "$CONFIG" 2>/dev/null || stat -f '%OLp' "$CONFIG")" == 600 ]]
+  cp "$CONFIG" "$PROOF/ferron.kdl"
+  grep -Eq '^\*:[0-9]+ \{$' "$PROOF/ferron.kdl"
+  printf 'Fetched %s and confirmed committed content, the persisted ready record and the owner-only generated static config.\n' "$APP_URL" | tee -a "$PROOF/actions.txt"
   if [[ "$FEATURE" == tui ]]; then
     cli deploy --verbose | tee "$PROOF/tui-second-deploy.txt"
     SECOND_URL=$(grep -Eo "http://[a-f0-9-]{36}\.$NAME\.localhost:[0-9]+/" "$PROOF/tui-second-deploy.txt" | tail -1)

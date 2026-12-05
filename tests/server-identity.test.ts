@@ -14,7 +14,7 @@ const entry = join(
   "packages",
   "server",
   "src",
-  "index.ts"
+  "main.ts"
 );
 const CONTROL_URL = /^http:\/\/127\.0\.0\.1:\d+\/api\/v1$/u;
 const decodeIdentity = Schema.decodeUnknownSync(

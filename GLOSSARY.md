@@ -8,7 +8,11 @@ Terms for local deployment and optional public publishing.
 
 **CLI target**: The server instance explicitly selected for CLI control. _Avoid_: Public route
 
-**Deployment**: A published revision of a project with an identity that persists across amendments. _Avoid_: Server instance
+**App**: A named group of services that make up one application. An app belongs to the project and can contain services from several repositories. _Avoid_: Package
+
+**Service**: One deployable part of an app, such as a frontend, backend or docs page, declared in `.devver.yaml`. A deployment deploys exactly one service. _Avoid_: App
+
+**Deployment**: A published revision of one service with an identity that persists across amendments. _Avoid_: Server instance
 
 **Root deployment**: A deployment with no earlier ready deployment on the same repository's primary Git history. Git commits without a deployment ancestor remain roots.
 

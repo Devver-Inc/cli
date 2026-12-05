@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -18,7 +19,7 @@ import pkg from "../package.json" with { type: "json" };
 
 const repo = join(import.meta.dir, "..");
 const cli = join(repo, "packages", "cli", "src", "cli", "index.ts");
-const server = join(repo, "packages", "server", "src", "index.ts");
+const server = join(repo, "packages", "server", "src", "main.ts");
 const CONTROL_URL = /^http:\/\/127\.0\.0\.1:\d+\/api\/v1$/u;
 const APP_URL =
   /App URL: (?<url>http:\/\/(?<id>[0-9a-f-]{36})\.(?<project>[a-z0-9-]+)\.localhost:(?<port>\d+)\/)/u;
@@ -27,7 +28,7 @@ function packagedTools() {
   const tools = join(repo, "servers", pkg.version);
   if (
     !existsSync(
-      join(tools, `websitino${process.platform === "win32" ? ".exe" : ""}`)
+      join(tools, `ferron${process.platform === "win32" ? ".exe" : ""}`)
     )
   ) {
     const build = Bun.spawnSync(["bun", "run", "build"], {
@@ -209,7 +210,9 @@ test("deploy serves the committed HEAD of an attached local target at a loopback
     const deployed = await ws.run(["deploy", "--verbose"], source.directory);
     expect(deployed.status, deployed.output).toBe(0);
     expect(deployed.output).toContain(source.commit);
-    expect(deployed.output.toLowerCase()).toContain("not sandboxed");
+    expect(deployed.output.toLowerCase()).not.toContain("not sandboxed");
+    expect(deployed.output).not.toContain("Deploying · local");
+    expect(deployed.output).not.toContain("\u001B[2K");
     const match = APP_URL.exec(deployed.output);
     expect(match?.groups?.url, deployed.output).toBeDefined();
     const { url, id, project, port } = match?.groups ?? {};
@@ -256,6 +259,293 @@ test("deploy serves the committed HEAD of an attached local target at a loopback
     expect(orphan.status).not.toBe(200);
   }
 }, 180_000);
+
+test("deploy runs a committed process recipe on the reserved loopback port", async () => {
+  if (process.platform === "win32") {
+    return;
+  }
+  packagedTools();
+  const ws = workspace();
+  const source = join(ws.root, "process-checkout");
+  mkdirSync(source, { recursive: true });
+  writeFileSync(
+    join(source, "build.mjs"),
+    'import { writeFileSync } from "node:fs";\nwriteFileSync("built.txt", "built");\n'
+  );
+  writeFileSync(
+    join(source, "server.mjs"),
+    'import { readFileSync } from "node:fs";\nimport { createServer } from "node:http";\ncreateServer((_request, response) => response.end(process.env.PORT + ":" + readFileSync("built.txt", "utf8"))).listen(Number(process.env.PORT), process.env.HOST);\n'
+  );
+  writeFileSync(
+    join(source, ".devver.yaml"),
+    'process:\n  install: "true"\n  build: node build.mjs\n  run: node server.mjs\n'
+  );
+  git(source, "init", "-q", "-b", "main");
+  git(source, "add", ".");
+  git(source, "commit", "-q", "-m", "process recipe");
+  const running = await foreground(ws.env, "process-deployer");
+  try {
+    expect((await ws.run(["attach", running.url])).status).toBe(0);
+    const deployed = await ws.run(["deploy"], source);
+    expect(deployed.status, deployed.output).toBe(0);
+    const match = APP_URL.exec(deployed.output);
+    const url = match?.groups?.url;
+    const port = match?.groups?.port;
+    if (url === undefined || port === undefined) {
+      throw new Error("Deploy did not print an app URL");
+    }
+    const response = await body(url);
+    expect(response.status).toBe(200);
+    expect(response.text).toMatch(/^\d+:built$/u);
+    expect(response.text).not.toBe(`${port}:built`);
+  } finally {
+    await stop(running.child);
+    rmSync(ws.root, { recursive: true, force: true });
+  }
+}, 180_000);
+
+test("service bindings survive restart and empty services remain discoverable for cleanup", async () => {
+  if (process.platform === "win32") {
+    return;
+  }
+  packagedTools();
+  const ws = workspace();
+  const backend = join(ws.root, "backend");
+  const frontend = join(ws.root, "frontend");
+  mkdirSync(backend);
+  mkdirSync(frontend);
+  writeFileSync(join(backend, "index.html"), "backend A");
+  writeFileSync(
+    join(backend, ".devver.yaml"),
+    "app: composed\nservice: backend\nstatic: {}\n"
+  );
+  writeFileSync(
+    join(frontend, ".devver.yaml"),
+    "app: composed\nservice: frontend\nbindings:\n  runtime:\n    api_url:\n      service: backend\n      output: url\nprocess:\n  run: node server.mjs\n"
+  );
+  writeFileSync(
+    join(frontend, "server.mjs"),
+    `import { createServer, get } from "node:http";
+const endpoint = new URL(process.env.api_url);
+createServer((_request, response) => {
+  get({ hostname: "127.0.0.1", port: endpoint.port, path: "/", headers: { Host: endpoint.host } }, (upstream) => {
+    response.write(process.env.api_url + "|");
+    upstream.pipe(response);
+  }).on("error", () => {
+    response.statusCode = 502;
+    response.end("Backend unavailable");
+  });
+}).listen(Number(process.env.PORT), process.env.HOST);
+`
+  );
+  for (const directory of [backend, frontend]) {
+    git(directory, "init", "-q", "-b", "main");
+    git(directory, "add", ".");
+    git(directory, "commit", "-q", "-m", "service fixture");
+  }
+  let running = await foreground(ws.env, "composing");
+  try {
+    expect((await ws.run(["attach", running.url])).status).toBe(0);
+    const empty = await ws.run(["service", "list"]);
+    expect(empty.status, empty.output).toBe(0);
+    expect(empty.output).toContain("No services found");
+    const producer = await ws.run(["deploy"], backend);
+    expect(producer.status, producer.output).toBe(0);
+    const first = APP_URL.exec(producer.output)?.groups;
+    const consumer = await ws.run(["deploy"], frontend);
+    expect(consumer.status, consumer.output).toBe(0);
+    const linked = APP_URL.exec(consumer.output)?.groups;
+    if (
+      first?.url === undefined ||
+      first.id === undefined ||
+      linked?.url === undefined ||
+      linked.id === undefined
+    ) {
+      throw new Error("Service deployments did not print their URLs and IDs");
+    }
+    const expected = `${first.url}|backend A`;
+    expect(await body(linked.url)).toEqual({ status: 200, text: expected });
+    writeFileSync(join(backend, "index.html"), "backend B");
+    git(backend, "add", ".");
+    git(backend, "commit", "-q", "-m", "new backend");
+    const newer = await ws.run(["deploy"], backend);
+    expect(newer.status, newer.output).toBe(0);
+    const second = APP_URL.exec(newer.output)?.groups;
+    if (second?.url === undefined || second.id === undefined) {
+      throw new Error("New backend deployment did not print its URL and ID");
+    }
+    expect((await body(second.url)).text).toBe("backend B");
+    expect(await body(linked.url)).toEqual({ status: 200, text: expected });
+    await stop(running.child);
+    running = await foreground(ws.env, "composing");
+    expect((await ws.run(["attach", running.url])).status).toBe(0);
+    expect(await body(linked.url)).toEqual({ status: 200, text: expected });
+    expect((await ws.run(["remove", first.id])).status).not.toBe(0);
+    expect((await ws.run(["remove", linked.id])).status).toBe(0);
+    expect((await ws.run(["remove", first.id])).status).toBe(0);
+    expect((await ws.run(["remove", second.id])).status).toBe(0);
+    const services = await ws.run(["service", "list"]);
+    expect(services.status, services.output).toBe(0);
+    for (const name of ["backend", "frontend"]) {
+      const line = services.output
+        .split("\n")
+        .find((entry) => entry.includes(`composed/${name}`));
+      const serviceId = /[0-9a-f-]{36}/u.exec(line ?? "")?.[0];
+      if (serviceId === undefined) {
+        throw new Error(`Empty ${name} service has no discoverable ID`);
+      }
+      const removed = await ws.run(["service", "remove", serviceId]);
+      expect(removed.status, removed.output).toBe(0);
+    }
+    expect((await ws.run(["service", "list"])).output).toContain(
+      "No services found"
+    );
+    expect(await body(`${running.url}/apps`)).toEqual({
+      status: 200,
+      text: "[]",
+    });
+  } finally {
+    await stop(running.child);
+    rmSync(ws.root, { recursive: true, force: true });
+  }
+}, 180_000);
+
+test("an unusable Aube lock falls back to the project's npm install", async () => {
+  if (process.platform === "win32") {
+    return;
+  }
+  packagedTools();
+  const ws = workspace();
+  const source = join(ws.root, "fallback-checkout");
+  mkdirSync(source, { recursive: true });
+  writeFileSync(
+    join(source, "package.json"),
+    JSON.stringify({
+      name: "fallback-proof",
+      version: "1.0.0",
+      scripts: { "start:dev": "node server.mjs" },
+      dependencies: { "local-dependency": "file:./dependency" },
+    })
+  );
+  const dependency = join(source, "dependency");
+  mkdirSync(dependency);
+  writeFileSync(
+    join(dependency, "package.json"),
+    JSON.stringify({
+      name: "local-dependency",
+      version: "1.0.0",
+      type: "module",
+    })
+  );
+  writeFileSync(
+    join(dependency, "index.js"),
+    'export const greeting = "native fallback";\n'
+  );
+  writeFileSync(
+    join(source, "package-lock.json"),
+    JSON.stringify({
+      name: "fallback-proof",
+      version: "1.0.0",
+      lockfileVersion: 3,
+      packages: {
+        "": {
+          name: "fallback-proof",
+          version: "1.0.0",
+          dependencies: { "local-dependency": "file:./dependency" },
+        },
+        dependency: { name: "local-dependency", version: "1.0.0" },
+        "node_modules/local-dependency": {
+          resolved: "dependency",
+          link: true,
+        },
+      },
+    })
+  );
+  writeFileSync(join(source, "aube-lock.yaml"), "not: [valid:\n");
+  writeFileSync(
+    join(source, "server.mjs"),
+    'import { greeting } from "local-dependency";\nimport { createServer } from "node:http";\ncreateServer((_request, response) => response.end(greeting)).listen(Number(process.env.PORT), process.env.HOST);\n'
+  );
+  writeFileSync(
+    join(source, ".devver.yaml"),
+    "process:\n  run: npm run start:dev\n"
+  );
+  git(source, "init", "-q", "-b", "main");
+  git(source, "add", ".");
+  git(source, "commit", "-q", "-m", "native fallback");
+  const running = await foreground(ws.env, "fallback-deployer");
+  try {
+    expect((await ws.run(["attach", running.url])).status).toBe(0);
+    const deployed = await ws.run(["deploy"], source);
+    expect(deployed.status, deployed.output).toBe(0);
+    const url = APP_URL.exec(deployed.output)?.groups?.url;
+    if (url === undefined) {
+      throw new Error("Fallback deployment did not print an app URL");
+    }
+    expect((await body(url)).text).toBe("native fallback");
+  } finally {
+    await stop(running.child);
+    rmSync(ws.root, { recursive: true, force: true });
+  }
+}, 180_000);
+
+test("two Vite development deployments use their reserved ports without a build", async () => {
+  if (process.platform === "win32") {
+    return;
+  }
+  packagedTools();
+  const ws = workspace();
+  const source = join(ws.root, "vite-checkout");
+  mkdirSync(source, { recursive: true });
+  writeFileSync(
+    join(source, "package.json"),
+    JSON.stringify({
+      devDependencies: { vite: "^7.1.7" },
+      scripts: { dev: "vite", build: "node -e process.exit(1)" },
+    })
+  );
+  writeFileSync(join(source, "index.html"), "<h1>first Vite deployment</h1>");
+  writeFileSync(join(source, ".devver.yaml"), "process:\n  run: npm run dev\n");
+  git(source, "init", "-q", "-b", "main");
+  git(source, "add", ".");
+  git(source, "commit", "-q", "-m", "first Vite deployment");
+  const running = await foreground(ws.env, "vite-deployer");
+  try {
+    expect((await ws.run(["attach", running.url])).status).toBe(0);
+    const first = await ws.run(["deploy"], source);
+    expect(first.status, first.output).toBe(0);
+    const firstUrl = APP_URL.exec(first.output)?.groups?.url;
+    if (firstUrl === undefined) {
+      throw new Error("First Vite deployment did not print an app URL");
+    }
+    writeFileSync(
+      join(source, "index.html"),
+      "<h1>second Vite deployment</h1>"
+    );
+    git(source, "add", "index.html");
+    git(source, "commit", "-q", "-m", "second Vite deployment");
+    const second = await ws.run(["deploy"], source);
+    expect(second.status, second.output).toBe(0);
+    const secondUrl = APP_URL.exec(second.output)?.groups?.url;
+    if (secondUrl === undefined) {
+      throw new Error("Second Vite deployment did not print an app URL");
+    }
+    expect(firstUrl).not.toBe(secondUrl);
+    const manifest = readFileSync(
+      join(ws.root, "devver", "servers", "vite-deployer", "pitchfork.toml"),
+      "utf-8"
+    );
+    const ports = [...manifest.matchAll(/expect = \[(?<port>\d+)\]/gu)].map(
+      ({ groups }) => groups?.port
+    );
+    expect(new Set(ports).size).toBe(2);
+    expect((await body(firstUrl)).text).toContain("first Vite deployment");
+    expect((await body(secondUrl)).text).toContain("second Vite deployment");
+  } finally {
+    await stop(running.child);
+    rmSync(ws.root, { recursive: true, force: true });
+  }
+}, 300_000);
 
 test("server migrates existing deployment records to nullable second-parent lineage", async () => {
   if (process.platform === "win32") {

@@ -1,6 +1,9 @@
-import type { LocalDeploymentStatus } from "../api/local-deploy.requests";
-import type { Organization } from "../auth/session";
-import type { Candidate } from "../cli/update";
+import type { Candidate } from "../core/update";
+import type {
+  LocalDeploymentSchema,
+  LocalDeploymentStatus,
+} from "../infra/api/local-deploy.requests";
+import type { Organization } from "../infra/auth/session";
 
 export interface LocalTarget {
   readonly kind: "local";
@@ -19,14 +22,7 @@ export interface LocalTarget {
     | ((
         first: string,
         second: string
-      ) => Promise<{
-        readonly deploymentId: string;
-        readonly repositoryId: string;
-        readonly commit: string;
-        readonly parentDeploymentId: string | null;
-        readonly secondParentDeploymentId?: string | null | undefined;
-        readonly url: string;
-      }>)
+      ) => Promise<typeof LocalDeploymentSchema.Type>)
     | undefined;
 }
 

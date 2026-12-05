@@ -1,481 +1,595 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
-import { Cause, Data, Effect, Exit, Option } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { Context, Effect, Exit, Layer } from "effect";
+import type { HttpClient } from "effect/http";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import type { SchemaError } from "effect/Schema";
+import type { SqlError } from "effect/sql/SqlError";
+import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { DeployFailure, MergeRejected } from "./api";
-import { openDeploymentHost } from "./deployment-host";
-import type { DeployStage } from "./deployment-store";
-import { openDeploymentStore } from "./deployment-store";
+import type { DeploymentResponse } from "./api";
 import {
-  addWorktree,
-  commitSubjects,
-  firstParentDeployment,
-  mergeCommits,
-  pinCommit,
-  removeDeploymentRef,
-  removeWorktree,
-  syncCommit,
-  verifiedSource,
-} from "./git-source";
-import { instanceParent } from "./identity";
+  openDeploymentHost,
+  hostService,
+  DeploymentHost,
+} from "./deployment-host";
+import type { HostService } from "./deployment-host";
+import { DeploymentStore, openDeploymentStore } from "./deployment-store";
+import type { StoreService } from "./deployment-store";
+import { CompositionFailure } from "./deployment/composition";
+import type { Composition } from "./deployment/composition";
+import { DeploymentCreate } from "./deployment/create";
+import type {
+  DeploymentCreateService,
+  StaticDeploymentTarget,
+} from "./deployment/create";
+import {
+  DeploymentStartupError,
+  failureStage,
+  startup,
+} from "./deployment/failures";
+import { statusRows } from "./deployment/listing";
+import { mergeDecision } from "./deployment/merge-rules";
+import type { Deployment, NewDeployment } from "./deployment/record";
+import {
+  destroyDeployment,
+  deployFailureOf,
+  deploymentResources,
+  Engines,
+  enginesLayer as resourceEnginesLayer,
+} from "./deployment/resources";
+import type { EnginesService } from "./deployment/resources";
+import { specificationOf, withDefaultIntent } from "./deployment/specification";
+import type { DeploymentSpecification } from "./deployment/specification";
+import type { EngineError } from "./engine/engine";
+import { Git, gitFailureFor, openGit } from "./git-source";
+import type { GitService } from "./git-source";
+import {
+  InstanceDirectory,
+  instanceDirectoryLayer,
+} from "./instance-directory";
+import type { InstanceDirectoryService } from "./instance-directory";
 import { packagedToolsDirectory } from "./packaged-tools";
-import { prepareDaemon } from "./workloads";
 
-const READINESS_DEADLINE = 20_000;
-const READINESS_INTERVAL = 200;
-const READINESS_TIMEOUT = 1000;
-const SAFE_DETAIL = /^(?=[^\n]* )[A-Za-z0-9 ,.'()-]{1,120}$/u;
+export type DeploymentOperationFailure =
+  | DeployFailure
+  | EngineError
+  | SchemaError
+  | SqlError;
 
-class DeploymentStartupError extends Data.TaggedError(
-  "DeploymentStartupError"
-)<{
-  message: string;
-}> {}
+const publicResponse = (
+  input: NewDeployment,
+  url: string,
+  composition?: Composition
+): typeof DeploymentResponse.Type => ({
+  deploymentId: input.deploymentId,
+  repositoryId: input.repositoryId,
+  commit: input.commit,
+  parentDeploymentId: input.parentDeploymentId,
+  secondParentDeploymentId: input.secondParentDeploymentId,
+  url,
+  composition,
+});
 
-const startup = <A>(step: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: async () => await step(),
-    catch: () =>
-      new DeploymentStartupError({
-        message: "Deployment state could not be opened",
-      }),
+const startupError = () =>
+  new DeploymentStartupError({
+    message: "Deployment state could not be opened",
   });
 
-const failureStage = (exit: Exit.Exit<unknown, unknown>): DeployStage => {
-  const error = Exit.isFailure(exit)
-    ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
-    : undefined;
-  return error instanceof DeployFailure ? error.stage : "server";
-};
+const compositionFailure = (
+  error: CompositionFailure | SchemaError | SqlError
+) =>
+  error instanceof CompositionFailure
+    ? new DeployFailure({
+        stage: "config",
+        message: `config: ${error.message}`,
+      })
+    : error;
 
-const stageMessage: Record<DeployStage, string> = {
-  server: "server: this installation cannot deploy this workload",
-  source: "source: the checkout or commit cannot be deployed",
-  git: "git: the commit could not be synchronized",
-  config: "config: the deployment configuration is not usable",
-  process: "process: the deployment process could not be started",
-  readiness: "readiness: the app URL did not serve the deployment",
-};
+const storeLayer = Layer.effect(
+  DeploymentStore,
+  Effect.flatMap(InstanceDirectory, (instance) =>
+    openDeploymentStore(join(instance.directory, "deployments.sqlite")).pipe(
+      Effect.mapError(() => startupError())
+    )
+  )
+);
 
-const attempt = <A>(stage: DeployStage, step: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: async () => await step(),
-    catch: (error) =>
-      error instanceof DeployFailure
-        ? error
-        : new DeployFailure({
-            stage,
-            message:
-              error instanceof Error && SAFE_DETAIL.test(error.message)
-                ? `${stage}: ${error.message}`
-                : stageMessage[stage],
-          }),
-  });
-
-const reachable = (url: string) =>
+const hostLayer = Layer.effect(
+  DeploymentHost,
   Effect.gen(function* () {
-    const client = HttpClient.withScope(yield* HttpClient.HttpClient);
-    const deadline = Date.now() + READINESS_DEADLINE;
-    let answered = 0;
-    while (Date.now() < deadline) {
-      const status = yield* client.execute(HttpClientRequest.get(url)).pipe(
-        Effect.map((response) => response.status),
-        Effect.timeout(READINESS_TIMEOUT),
-        Effect.provideService(FetchHttpClient.RequestInit, {
-          redirect: "manual",
-        }),
-        Effect.scoped,
-        Effect.orElseSucceed(() => 0)
-      );
-      if (status >= 200 && status < 300) {
-        return undefined;
-      }
-      if (status !== 0) {
-        answered = status;
-      }
-      yield* Effect.sleep(READINESS_INTERVAL);
-    }
-    return yield* new DeployFailure({
-      stage: "readiness",
-      message:
-        answered === 0
-          ? "readiness: the app URL did not answer before the readiness deadline"
-          : `readiness: the app URL answered with status ${answered}`,
-    });
-  });
-
-const openDeployerFor = (name: string) =>
-  Effect.gen(function* () {
-    const instanceDirectory = join(
-      yield* startup(async () => await instanceParent(name)),
-      name
+    const store = yield* DeploymentStore;
+    const instance = yield* InstanceDirectory;
+    const storedPort = yield* store.appPort.pipe(
+      Effect.mapError(() => startupError())
     );
-    return {
-      instanceDirectory,
-      store: yield* openDeploymentStore(
-        join(instanceDirectory, "deployments.sqlite")
-      ),
-    };
-  });
-
-export const openDeployer = (name: string) =>
-  Effect.gen(function* () {
-    const { instanceDirectory, store } = yield* openDeployerFor(name);
-    const appPort = yield* store.appPort;
-    const host = yield* Effect.acquireRelease(
+    const toolsDirectory = yield* startup(
+      async () => await packagedToolsDirectory()
+    );
+    const opened = yield* Effect.acquireRelease(
       startup(
         async () =>
           await openDeploymentHost({
-            toolsDirectory: await packagedToolsDirectory(),
-            instanceDirectory,
-            proxyPort: appPort,
+            toolsDirectory,
+            instanceDirectory: instance.directory,
+            proxyPort: storedPort,
           })
       ),
-      (opened) =>
+      (host) =>
         Effect.promise(async () => {
-          await opened.close();
+          await host.close();
         })
     );
-    if (appPort !== undefined && appPort !== host.proxyPort) {
+    if (storedPort !== undefined && storedPort !== opened.proxyPort) {
       return yield* new DeploymentStartupError({
         message:
           "The saved app port is occupied; deployment URLs were not changed",
       });
     }
-    const unpublish = (deploymentId: string) =>
-      Effect.promise(async () => {
-        await host.withdraw(deploymentId).catch(() => undefined);
-      });
-    const publish = (deploymentId: string, worktree: string) =>
-      Effect.gen(function* () {
-        const spec = yield* attempt(
-          "config",
-          async () => await prepareDaemon(worktree)
-        );
-        yield* Effect.uninterruptible(
-          attempt("process", async () => {
-            await host.publish(deploymentId, spec);
-          })
-        );
-        yield* reachable(host.url(deploymentId));
-      }).pipe(
+    return hostService(opened);
+  })
+);
+
+const gitLayer = Layer.effect(
+  Git,
+  Effect.flatMap(InstanceDirectory, (instance) =>
+    openGit({
+      repositories: instance.repositories,
+      worktrees: instance.worktrees,
+    }).pipe(Effect.mapError(() => startupError()))
+  )
+);
+
+export const instanceServicesLayer = (
+  name: string
+): Layer.Layer<
+  | StoreService
+  | HostService
+  | GitService
+  | EnginesService
+  | InstanceDirectoryService,
+  DeploymentStartupError,
+  ChildProcessSpawner | HttpClient.HttpClient
+> => {
+  const directory = instanceDirectoryLayer(name);
+  const stores = storeLayer.pipe(Layer.provide(directory));
+  const hosts = hostLayer.pipe(Layer.provide(stores), Layer.provide(directory));
+  const gits = gitLayer.pipe(Layer.provide(directory));
+  const engines = resourceEnginesLayer.pipe(
+    Layer.provide(gits),
+    Layer.provide(hosts),
+    Layer.provide(stores),
+    Layer.provide(directory)
+  );
+  return Layer.mergeAll(directory, stores, hosts, gits, engines);
+};
+
+export interface DeploymentsService {
+  readonly deploy: (input: {
+    readonly source: string;
+    readonly commit: string;
+    readonly service?: string | undefined;
+  }) => Effect.Effect<
+    typeof DeploymentResponse.Type,
+    DeploymentOperationFailure,
+    WorkflowEngine | ChildProcessSpawner
+  >;
+  readonly merge: (
+    firstDeploymentId: string,
+    secondDeploymentId: string
+  ) => Effect.Effect<
+    typeof DeploymentResponse.Type,
+    MergeRejected | DeploymentOperationFailure,
+    WorkflowEngine | ChildProcessSpawner
+  >;
+  readonly statuses: Effect.Effect<
+    ReturnType<typeof statusRows>,
+    DeployFailure | SchemaError | SqlError,
+    ChildProcessSpawner
+  >;
+  readonly rename: (
+    deploymentId: string,
+    displayName: string
+  ) => Effect.Effect<boolean, DeploymentStartupError>;
+  readonly remove: (
+    deploymentId: string
+  ) => Effect.Effect<
+    boolean,
+    DeploymentOperationFailure,
+    WorkflowEngine | ChildProcessSpawner
+  >;
+  readonly removeService: (
+    serviceId: string
+  ) => Effect.Effect<void, DeploymentOperationFailure>;
+  readonly apps: StoreService["listApps"];
+  readonly services: StoreService["listServices"];
+}
+
+export const Deployments = Context.Service<DeploymentsService>(
+  "devver/server/Deployments"
+);
+
+const storageFailure = () =>
+  new DeployFailure({
+    stage: "server",
+    message: "server: deployment records could not be read",
+  });
+
+const unreadableStartup = (message: string) =>
+  new DeploymentStartupError({ message });
+
+export const deploymentsLayer: Layer.Layer<
+  DeploymentsService,
+  DeploymentStartupError,
+  | StoreService
+  | HostService
+  | GitService
+  | EnginesService
+  | DeploymentCreateService
+  | InstanceDirectoryService
+  | ChildProcessSpawner
+  | WorkflowEngine
+> = Layer.effect(
+  Deployments,
+  Effect.gen(function* () {
+    const instance = yield* InstanceDirectory;
+    const store = yield* DeploymentStore;
+    const git = yield* Git;
+    const host = yield* DeploymentHost;
+    const engines = yield* Engines;
+    const durable = yield* DeploymentCreate;
+    const unpublish = (deploymentId: string) => host.withdraw(deploymentId);
+    const destroy = destroyDeployment({ engines, git, host });
+    const appPort = yield* store.appPort.pipe(
+      Effect.mapError(() => startupError())
+    );
+
+    const targetOf = (
+      input:
+        | NewDeployment
+        | Pick<
+            Deployment,
+            "deploymentId" | "repositoryId" | "commit" | "source"
+          >
+    ): StaticDeploymentTarget => ({
+      deploymentId: input.deploymentId,
+      repositoryId: input.repositoryId,
+      commit: input.commit,
+      originKind: input.source === null ? "repository" : "checkout",
+      originPath:
+        input.source ??
+        join(instance.repositories, `${input.repositoryId}.git`),
+    });
+
+    const activateLive = (deployment: Deployment) =>
+      Effect.scoped(
+        Effect.flatMap(
+          engines
+            .for(deployment.deploymentId)
+            .pipe(Effect.mapError(deployFailureOf)),
+          (engine) =>
+            engine
+              .apply({
+                resources: deploymentResources(targetOf(deployment)),
+              })
+              .pipe(Effect.mapError(deployFailureOf))
+        )
+      ).pipe(
         Effect.onExit((exit) =>
-          Exit.isSuccess(exit) ? Effect.void : unpublish(deploymentId)
+          Exit.isSuccess(exit)
+            ? Effect.void
+            : unpublish(deployment.deploymentId)
         )
       );
+
+    const restoreLive = (deployment: Deployment) =>
+      Effect.gen(function* () {
+        const exit = yield* Effect.exit(activateLive(deployment));
+        yield* Effect.orDie(
+          Exit.isSuccess(exit)
+            ? store.markReady(deployment.deploymentId)
+            : store.markDegraded(deployment.deploymentId, failureStage(exit))
+        );
+        yield* engines.restored(deployment.deploymentId, Exit.isSuccess(exit));
+      });
+
+    const createDeployment = (
+      input: NewDeployment,
+      specification?: DeploymentSpecification
+    ) => {
+      const target = targetOf(input);
+      const { deploymentId, repositoryId, worktree } = input;
+      let recorded = false;
+      return Effect.gen(function* () {
+        yield* store.record(input);
+        recorded = true;
+        if (specification !== undefined) {
+          yield* store.recordSpecification(deploymentId, specification);
+        }
+        const finished = yield* durable.create(target);
+        return publicResponse(
+          input,
+          finished.url,
+          yield* store.readComposition(deploymentId)
+        );
+      }).pipe(
+        Effect.onExit((exit) =>
+          Exit.isSuccess(exit) || !recorded
+            ? Effect.void
+            : Effect.gen(function* () {
+                yield* durable.interrupt(target);
+                yield* store
+                  .beginRemoval(deploymentId)
+                  .pipe(Effect.mapError(compositionFailure));
+                yield* destroy({
+                  deploymentId,
+                  repositoryId,
+                  worktree,
+                });
+                yield* store
+                  .finishRemoval(deploymentId)
+                  .pipe(Effect.mapError(compositionFailure));
+              }).pipe(
+                Effect.onExit(() =>
+                  store
+                    .markFailed(deploymentId, failureStage(exit))
+                    .pipe(Effect.ignore)
+                )
+              )
+        )
+      );
+    };
 
     const deploy = (input: {
       readonly source: string;
       readonly commit: string;
+      readonly service?: string | undefined;
     }) =>
       Effect.gen(function* () {
         const deploymentId = randomUUID();
-        const source = yield* attempt(
-          "source",
-          async () => await verifiedSource(input.source, input.commit)
-        );
-        const worktree = join(instanceDirectory, "worktrees", deploymentId);
-        const { deployments, unreadable } = yield* store.list;
-        if (unreadable > 0) {
-          return yield* new DeployFailure({
-            stage: "server",
-            message: "server: deployment records could not be read",
-          });
-        }
-        const parentDeploymentId = yield* attempt(
-          "git",
-          async () =>
-            await firstParentDeployment(
-              source.path,
-              input.commit,
-              deployments.filter(
-                (entry) =>
-                  entry.repositoryId === source.repositoryId &&
-                  entry.status === "ready"
-              )
-            )
-        );
-        let bare: string | undefined;
-        let recorded = false;
-        return yield* Effect.gen(function* () {
-          yield* store.record({
-            deploymentId,
-            repositoryId: source.repositoryId,
-            commit: input.commit,
-            parentDeploymentId,
-            secondParentDeploymentId: null,
-            worktree,
-          });
-          recorded = true;
-          const synced = yield* Effect.uninterruptible(
-            Effect.gen(function* () {
-              const repository = yield* attempt(
-                "git",
-                async () =>
-                  await syncCommit({
-                    repositories: join(instanceDirectory, "repositories"),
-                    repositoryId: source.repositoryId,
-                    source: source.path,
-                    commit: input.commit,
-                    deploymentId,
-                  })
-              );
-              bare = repository;
-              return repository;
-            })
-          );
-          const added = yield* Effect.uninterruptible(
-            attempt(
-              "git",
-              async () =>
-                await addWorktree({
-                  bare: synced,
-                  worktrees: join(instanceDirectory, "worktrees"),
-                  deploymentId,
-                  commit: input.commit,
-                })
-            )
-          );
-          yield* publish(deploymentId, added);
-          yield* store.markReady(deploymentId);
-          return {
-            deploymentId,
-            repositoryId: source.repositoryId,
-            commit: input.commit,
-            parentDeploymentId,
-            secondParentDeploymentId: null,
-            url: host.url(deploymentId),
-          };
-        }).pipe(
-          Effect.onExit((exit) =>
-            Exit.isSuccess(exit)
-              ? Effect.void
-              : Effect.gen(function* () {
-                  if (recorded) {
-                    yield* unpublish(deploymentId);
-                    yield* Effect.promise(async () => {
-                      if (bare !== undefined) {
-                        await removeWorktree(bare, worktree).catch(
-                          () => undefined
-                        );
-                        await removeDeploymentRef(bare, deploymentId);
-                      }
-                    }).pipe(
-                      Effect.onExit(() =>
-                        store.markFailed(deploymentId, failureStage(exit))
-                      )
-                    );
-                  }
-                })
+        const source = yield* git
+          .verifiedSource(input.source, input.commit)
+          .pipe(Effect.mapError(gitFailureFor("source")));
+        const committed = yield* git
+          .committedFile(
+            source.repositoryId,
+            input.commit,
+            ".devver.yaml",
+            source.path
           )
-        );
+          .pipe(Effect.mapError(gitFailureFor("config")));
+        const parsed = specificationOf(committed, input.service);
+        if (parsed instanceof DeployFailure) {
+          return yield* parsed;
+        }
+        const specification = withDefaultIntent(parsed);
+        const selector = specification.intent?.selector ?? "default";
+        const worktree = join(instance.worktrees, deploymentId);
+        const { deployments, unreadable } = yield* Effect.orDie(store.list);
+        if (unreadable > 0) {
+          return yield* storageFailure();
+        }
+        const parentDeploymentId = yield* git
+          .firstParentDeployment(
+            source.path,
+            input.commit,
+            deployments.filter(
+              (entry) =>
+                entry.repositoryId === source.repositoryId &&
+                (entry.serviceSelector ?? "default") === selector &&
+                entry.status === "ready"
+            )
+          )
+          .pipe(Effect.mapError(gitFailureFor("git")));
+        const record: NewDeployment = {
+          deploymentId,
+          repositoryId: source.repositoryId,
+          commit: input.commit,
+          parentDeploymentId,
+          secondParentDeploymentId: null,
+          worktree,
+          source: source.path,
+          lifecycle: "workflow",
+          serviceSelector: selector,
+        };
+        return yield* createDeployment(record, specification);
       });
 
     const merge = (firstDeploymentId: string, secondDeploymentId: string) =>
       Effect.gen(function* () {
-        if (firstDeploymentId === secondDeploymentId) {
-          return yield* new MergeRejected({
-            message: "Choose two different deployments to merge",
-          });
-        }
-        const first = yield* store.read(firstDeploymentId);
-        const second = yield* store.read(secondDeploymentId);
-        if (first === undefined || second === undefined) {
-          return yield* new MergeRejected({
-            message: "A source deployment was not found",
-          });
-        }
-        if (first.repositoryId !== second.repositoryId) {
-          return yield* new MergeRejected({
-            message: "Both deployments must belong to the same repository",
-          });
-        }
-        if (first.status !== "ready" || second.status !== "ready") {
-          return yield* new MergeRejected({
-            message: "Both source deployments must be ready",
-          });
-        }
-        if (first.commit === second.commit) {
-          return yield* new MergeRejected({
-            message: "Both deployments already have the same revision",
-          });
-        }
-        const bare = join(
-          instanceDirectory,
-          "repositories",
-          `${first.repositoryId}.git`
+        const sameDeployment = firstDeploymentId === secondDeploymentId;
+        const first = sameDeployment
+          ? undefined
+          : yield* store.read(firstDeploymentId);
+        const second = sameDeployment
+          ? undefined
+          : yield* store.read(secondDeploymentId);
+        const decision = mergeDecision(
+          {
+            id: firstDeploymentId,
+            source: first,
+          },
+          {
+            id: secondDeploymentId,
+            source: second,
+          }
         );
-        const commit = yield* attempt(
-          "git",
-          async () => await mergeCommits(bare, first.commit, second.commit)
+        if (!decision.admitted) {
+          return yield* new MergeRejected({ message: decision.message });
+        }
+        const commit = yield* git
+          .mergeCommits({
+            repositoryId: decision.repositoryId,
+            first: decision.firstCommit,
+            second: decision.secondCommit,
+          })
+          .pipe(Effect.mapError(gitFailureFor("git")));
+        const parsed = specificationOf(
+          yield* git
+            .committedFile(decision.repositoryId, commit, ".devver.yaml")
+            .pipe(Effect.mapError(gitFailureFor("config"))),
+          first?.serviceSelector
         );
+        if (parsed instanceof DeployFailure) {
+          return yield* parsed;
+        }
+        const specification = withDefaultIntent(parsed);
         const deploymentId = randomUUID();
-        const worktree = join(instanceDirectory, "worktrees", deploymentId);
-        let recorded = false;
-        return yield* Effect.gen(function* () {
-          yield* store.record({
-            deploymentId,
-            repositoryId: first.repositoryId,
-            commit,
-            parentDeploymentId: firstDeploymentId,
-            secondParentDeploymentId: secondDeploymentId,
-            worktree,
-          });
-          recorded = true;
-          yield* Effect.uninterruptible(
-            attempt("git", async () => {
-              await pinCommit(bare, deploymentId, commit);
-            })
-          );
-          const added = yield* Effect.uninterruptible(
-            attempt(
-              "git",
-              async () =>
-                await addWorktree({
-                  bare,
-                  worktrees: join(instanceDirectory, "worktrees"),
-                  deploymentId,
-                  commit,
-                })
-            )
-          );
-          yield* publish(deploymentId, added);
-          yield* store.markReady(deploymentId);
-          return {
-            deploymentId,
-            repositoryId: first.repositoryId,
-            commit,
-            parentDeploymentId: firstDeploymentId,
-            secondParentDeploymentId: secondDeploymentId,
-            url: host.url(deploymentId),
-          };
-        }).pipe(
-          Effect.onExit((exit) =>
-            Exit.isSuccess(exit) || !recorded
-              ? Effect.void
-              : Effect.gen(function* () {
-                  yield* unpublish(deploymentId);
-                  yield* Effect.promise(async () => {
-                    await removeWorktree(bare, worktree).catch(() => undefined);
-                    await removeDeploymentRef(bare, deploymentId);
-                  }).pipe(
-                    Effect.onExit(() =>
-                      store.markFailed(deploymentId, failureStage(exit))
-                    )
-                  );
-                })
-          )
-        );
+        const record: NewDeployment = {
+          deploymentId,
+          repositoryId: decision.repositoryId,
+          commit,
+          parentDeploymentId: firstDeploymentId,
+          secondParentDeploymentId: secondDeploymentId,
+          worktree: join(instance.worktrees, deploymentId),
+          source: null,
+          lifecycle: "workflow",
+          serviceSelector: specification.intent?.selector ?? "default",
+        };
+        return yield* createDeployment(record, specification);
+      });
+
+    const statuses = Effect.gen(function* () {
+      const { deployments, unreadable } = yield* store.list;
+      if (unreadable !== 0) {
+        return yield* storageFailure();
+      }
+      const subjects = yield* git.subjectsOf(deployments);
+      return yield* Effect.forEach(
+        statusRows(deployments, subjects, host.url),
+        (row) =>
+          Effect.gen(function* () {
+            const composition = yield* store.readComposition(row.deploymentId);
+            return composition === undefined
+              ? row
+              : {
+                  ...row,
+                  appId: composition.appId,
+                  appName: composition.appName,
+                  serviceId: composition.serviceId,
+                  serviceName: composition.serviceName,
+                  dependencies: composition.pins,
+                };
+          })
+      );
+    });
+
+    const remove = (deploymentId: string) =>
+      Effect.gen(function* () {
+        const deployment = yield* store.read(deploymentId);
+        if (deployment === undefined) {
+          return false;
+        }
+        yield* store
+          .beginRemoval(deploymentId)
+          .pipe(Effect.mapError(compositionFailure));
+        if (deployment.lifecycle === "workflow") {
+          yield* durable.interrupt(targetOf(deployment));
+        }
+        yield* destroy(deployment);
+        yield* store
+          .finishRemoval(deploymentId)
+          .pipe(Effect.mapError(compositionFailure));
+        return true;
       });
 
     const reconcile = Effect.gen(function* () {
-      const { deployments, unreadable } = yield* store.list;
-      if (unreadable > 0) {
-        return yield* new DeploymentStartupError({
-          message:
-            "Deployment records hold entries this server cannot read; they were not replaced",
-        });
+      const pendingRemovals = yield* store.pendingRemovals;
+      for (const deployment of pendingRemovals) {
+        if (deployment.lifecycle === "workflow") {
+          yield* durable.interrupt(targetOf(deployment));
+        }
+        yield* destroy(deployment);
+        yield* store.finishRemoval(deployment.deploymentId);
       }
-      for (const deployment of deployments) {
+      const { deployments, unreadable } = yield* Effect.orDie(store.list);
+      if (unreadable > 0) {
+        return yield* unreadableStartup(
+          "Deployment records hold entries this server cannot read; they were not replaced"
+        );
+      }
+      const remaining = new Map(
+        yield* Effect.forEach(deployments, (deployment) =>
+          Effect.gen(function* () {
+            const composition = yield* store.readComposition(
+              deployment.deploymentId
+            );
+            return [
+              deployment.deploymentId,
+              { deployment, pins: composition?.pins ?? [] },
+            ] as const;
+          })
+        )
+      );
+      const ordered: Deployment[] = [];
+      while (remaining.size > 0) {
+        const ready = [...remaining.values()].filter((entry) =>
+          entry.pins.every((pin) => !remaining.has(pin.deploymentId))
+        );
+        if (ready.length === 0) {
+          return yield* unreadableStartup(
+            "Deployment dependencies contain a cycle; nothing was retargeted"
+          );
+        }
+        for (const entry of ready) {
+          ordered.push(entry.deployment);
+          remaining.delete(entry.deployment.deploymentId);
+        }
+      }
+      for (const deployment of ordered) {
+        if (deployment.status === "ready") {
+          yield* unpublish(deployment.deploymentId);
+          yield* restoreLive(deployment);
+        }
+      }
+      for (const deployment of ordered) {
         const { deploymentId, status } = deployment;
         if (status === "failed" || status === "degraded") {
           continue;
         }
-        yield* unpublish(deploymentId);
         if (status === "preparing") {
-          yield* store.markDegraded(deploymentId, "server");
+          if (deployment.lifecycle !== "workflow") {
+            yield* unpublish(deploymentId);
+            yield* Effect.orDie(store.markDegraded(deploymentId, "server"));
+            continue;
+          }
+          yield* Effect.exit(createDeployment(deployment));
+          const resumed = yield* store.read(deploymentId);
+          if (resumed?.status === "preparing") {
+            yield* restoreLive(deployment);
+          }
           continue;
         }
-        const exit = yield* Effect.exit(
-          publish(
-            deploymentId,
-            join(instanceDirectory, "worktrees", deploymentId)
-          )
-        );
-        yield* Exit.isSuccess(exit)
-          ? store.markReady(deploymentId)
-          : store.markDegraded(deploymentId, failureStage(exit));
       }
       return undefined;
     });
     yield* Effect.uninterruptible(reconcile);
     if (appPort === undefined) {
-      yield* store.setAppPort(host.proxyPort);
+      yield* store
+        .setAppPort(host.proxyPort)
+        .pipe(Effect.mapError(() => startupError()));
     }
-    const subjectsOf = (
-      deployments: readonly { repositoryId: string; commit: string }[]
-    ) =>
-      Effect.promise(async () => {
-        const byRepository = new Map<string, string[]>();
-        for (const { repositoryId, commit } of deployments) {
-          byRepository.set(repositoryId, [
-            ...(byRepository.get(repositoryId) ?? []),
-            commit,
-          ]);
-        }
-        const subjects = new Map<string, string>();
-        for (const [repositoryId, commits] of byRepository) {
-          const bare = join(
-            instanceDirectory,
-            "repositories",
-            `${repositoryId}.git`
-          );
-          for (const [commit, subject] of await commitSubjects(bare, commits)) {
-            subjects.set(commit, subject);
-          }
-        }
-        return subjects;
-      });
-    const statuses = Effect.gen(function* () {
-      const { deployments, unreadable } = yield* store.list;
-      if (unreadable !== 0) {
-        return yield* new DeployFailure({
-          stage: "server",
-          message: "server: deployment records could not be read",
-        });
-      }
-      const subjects = yield* subjectsOf(deployments);
-      return deployments.map(
-        ({
-          deploymentId,
-          repositoryId,
-          commit,
-          parentDeploymentId,
-          secondParentDeploymentId,
-          status,
-          stage,
-          displayName,
-          createdAt,
-        }) => ({
-          deploymentId,
-          repositoryId,
-          commit,
-          commitSubject: subjects.get(commit) ?? null,
-          createdAt,
-          parentDeploymentId,
-          secondParentDeploymentId,
-          status,
-          stage,
-          displayName,
-          url: status === "ready" ? host.url(deploymentId) : null,
-        })
-      );
-    });
     return {
-      appPort: host.proxyPort,
       deploy,
       merge,
       statuses,
-      rename: store.rename,
+      remove,
+      removeService: (serviceId: string) =>
+        store
+          .removeService(serviceId)
+          .pipe(Effect.mapError(compositionFailure)),
+      apps: store.listApps,
+      services: store.listServices,
+      rename: (deploymentId: string, displayName: string) =>
+        store
+          .rename(deploymentId, displayName)
+          .pipe(Effect.mapError(() => startupError())),
     };
   }).pipe(
-    Effect.mapError((error) =>
-      error instanceof DeploymentStartupError
-        ? error
-        : new DeploymentStartupError({
-            message: "Deployment state could not be opened",
-          })
+    Effect.mapError((error): DeploymentStartupError =>
+      error instanceof DeploymentStartupError ? error : startupError()
     )
-  );
+  )
+);
