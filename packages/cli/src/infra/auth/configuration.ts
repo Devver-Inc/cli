@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 
-const DEFAULT_ENDPOINT = "https://auth.devver.app/";
-const DEFAULT_APP_ID = "ihq9chjvnkq0x81qeoi4m";
+const DEFAULT_ENDPOINT = "https://auth.dev.devver.app/";
+const PRODUCTION_ENDPOINT = "https://auth.devver.app/";
+const PRODUCTION_APP_ID = "ihq9chjvnkq0x81qeoi4m";
 const DEFAULT_SHARE_API = "https://share.dev.devver.app";
 const applications = new Map([
-  [DEFAULT_ENDPOINT, DEFAULT_APP_ID],
-  ["https://auth.dev.devver.app/", "yu4p6xn8yzpj72c6o95km"],
+  [PRODUCTION_ENDPOINT, PRODUCTION_APP_ID],
+  [DEFAULT_ENDPOINT, "yu4p6xn8yzpj72c6o95km"],
 ]);
 
 function httpsOrigin(value: string, setting: string): string {
@@ -29,18 +30,11 @@ function httpsOrigin(value: string, setting: string): string {
 }
 
 export function authConfiguration(env: NodeJS.ProcessEnv = process.env) {
-  const legacyEndpoint = env.DEVVER_AUTH_ENDPOINT;
-  if (legacyEndpoint !== undefined && legacyEndpoint !== "") {
-    return {
-      endpoint: legacyEndpoint,
-      appId: DEFAULT_APP_ID,
-      shareApi: DEFAULT_SHARE_API,
-      shareResource: `${DEFAULT_SHARE_API}/api`,
-      resources: ["http://localhost:9999"],
-      namespace: "",
-    };
-  }
-  const endpoint = `${httpsOrigin(env.DEVVER_LOGTO_ENDPOINT ?? DEFAULT_ENDPOINT, "DEVVER_LOGTO_ENDPOINT")}/`;
+  const endpointSetting =
+    (env.DEVVER_AUTH_ENDPOINT ?? "") === ""
+      ? "DEVVER_LOGTO_ENDPOINT"
+      : "DEVVER_AUTH_ENDPOINT";
+  const endpoint = `${httpsOrigin(env[endpointSetting] ?? DEFAULT_ENDPOINT, endpointSetting)}/`;
   const appId = env.DEVVER_LOGTO_APP_ID ?? applications.get(endpoint);
   if (appId === undefined) {
     throw new Error(
@@ -55,14 +49,14 @@ export function authConfiguration(env: NodeJS.ProcessEnv = process.env) {
     "DEVVER_SHARE_API"
   );
   const namespace =
-    endpoint === DEFAULT_ENDPOINT && appId === DEFAULT_APP_ID
+    endpoint === PRODUCTION_ENDPOINT && appId === PRODUCTION_APP_ID
       ? ""
       : `sessions/${createHash("sha256")
           .update(JSON.stringify([endpoint, appId]))
           .digest("hex")}/`;
   const shareResource = `${shareApi}/api`;
   const resources =
-    endpoint !== DEFAULT_ENDPOINT || env.DEVVER_SHARE_API !== undefined
+    endpoint !== PRODUCTION_ENDPOINT || env.DEVVER_SHARE_API !== undefined
       ? ["http://localhost:9999", shareResource]
       : ["http://localhost:9999"];
   return {

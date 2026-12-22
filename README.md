@@ -84,7 +84,7 @@ devver deploy              # prints the deployment URL
 
 Send the cloud URL to teammates or use it in your agent-assisted review workflow. Cloud deployment needs an account, project, and an existing, reviewed `.devver.yaml`. `devver init` does not generate cloud configuration. Service composition is local-only; `--open` currently works only for local deployments.
 
-Set `DEVVER_AUTH_ENDPOINT` to override the Logto base URL for authentication. An unset or empty value uses `https://auth.devver.app/`. This does not change the cloud API URL or Logto application ID; the authentication service must accept the CLI's application ID and `http://localhost:9999/callback` redirect URI.
+For v0.2 testing, `devver auth login` uses `https://auth.dev.devver.app/` with its registered dev CLI application and share resource by default. No environment variable is needed. This does not change the cloud API URL.
 
 ## Cloud or local
 
@@ -180,9 +180,9 @@ bun test             # full test suite
 
 ### Authentication environments
 
-The CLI uses production Logto by default. Set `DEVVER_LOGTO_ENDPOINT=https://auth.dev.devver.app` to use the registered dev CLI application. `DEVVER_LOGTO_APP_ID` overrides the app ID and is required for other endpoints. The application must allow `http://localhost:9999/callback`. Sessions and selected organizations are isolated by endpoint and app ID; the default production session keeps its existing location.
+The CLI currently uses dev Logto by default for v0.2 testers. `DEVVER_LOGTO_ENDPOINT` selects another HTTPS origin; `DEVVER_AUTH_ENDPOINT` remains an alias and takes precedence when nonempty. Both settings select the registered application ID for known dev and production endpoints. `DEVVER_LOGTO_APP_ID` overrides the app ID and is required for other endpoints. The application must allow `http://localhost:9999/callback`. Sessions and selected organizations are isolated by endpoint and app ID; explicitly selecting the production endpoint retains its existing session location.
 
-For the hosted tunnel development environment, use `https://auth.dev.devver.app` and its registered interactive CLI app ID. `DEVVER_SHARE_API` selects the share API origin and defaults to `https://share.dev.devver.app`; its Logto resource is that origin plus `/api`. A custom Logto endpoint or an explicit `DEVVER_SHARE_API` enables requesting that resource during login. Default production login keeps its existing resource list. These origins must use HTTPS and cannot include credentials, paths, queries, or fragments. Changing the share API does not change the selected local or cloud deployment target.
+Default login requests `https://share.dev.devver.app/api` for hosted tunnels. `DEVVER_SHARE_API` selects the share API origin and defaults to `https://share.dev.devver.app`; its Logto resource is that origin plus `/api`. Selecting the production Logto endpoint keeps its existing resource list unless `DEVVER_SHARE_API` is explicit. These origins must use HTTPS and cannot include credentials, paths, queries, or fragments. Changing the share API does not change the selected local or cloud deployment target.
 
 `develop` carries nightly builds; `main` carries stable releases. A maintainer runs the **Release** workflow on `main` with an empty tag field to version, test, tag, and publish a new stable release. To resume a failed publish after tagging, rerun it with the existing `v*` tag. Merge its release commit back into `develop` before the next nightly. See [the release workflow](.github/workflows/release.yml) for the exact steps and [AGENTS.md](AGENTS.md) for project conventions.
 
