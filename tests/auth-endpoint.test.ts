@@ -6,11 +6,14 @@ import { join } from "node:path";
 const repo = join(import.meta.dir, "..");
 
 test.each([
-  [undefined, "https://auth.devver.app/oidc/.well-known/openid-configuration"],
-  ["", "https://auth.devver.app/oidc/.well-known/openid-configuration"],
   [
-    "https://auth.example.com/tenant/",
-    "https://auth.example.com/tenant/oidc/.well-known/openid-configuration",
+    undefined,
+    "https://auth.dev.devver.app/oidc/.well-known/openid-configuration",
+  ],
+  ["", "https://auth.dev.devver.app/oidc/.well-known/openid-configuration"],
+  [
+    "https://auth.example.com/",
+    "https://auth.example.com/oidc/.well-known/openid-configuration",
   ],
 ])("auth discovery respects DEVVER_AUTH_ENDPOINT=%s", (endpoint, expected) => {
   const root = mkdtempSync(join(tmpdir(), "devver-auth-endpoint-"));
@@ -37,6 +40,10 @@ test.each([
         env: {
           ...process.env,
           DEVVER_AUTH_ENDPOINT: endpoint,
+          DEVVER_LOGTO_ENDPOINT: undefined,
+          DEVVER_LOGTO_APP_ID:
+            (endpoint ?? "") === "" ? undefined : "custom-app",
+          DEVVER_SHARE_API: undefined,
           XDG_DATA_HOME: join(root, "data"),
           XDG_CONFIG_HOME: join(root, "config"),
           XDG_CACHE_HOME: join(root, "cache"),
