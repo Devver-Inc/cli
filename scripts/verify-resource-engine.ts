@@ -279,6 +279,10 @@ try {
   holder.kill("SIGKILL");
   await holder.exited;
 }
+assert(
+  holder.signalCode === "SIGKILL",
+  "holder stayed alive until explicitly killed"
+);
 const reclaimedProbe = run(["probe", holderJournal, holderWork]);
 assert(
   reclaimedProbe.code === 0,
