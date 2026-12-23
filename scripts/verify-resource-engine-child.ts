@@ -163,7 +163,7 @@ const main = async () => {
           yield* Effect.promise(async () => {
             await appendFile(join(work, "holder.log"), "held\n");
           });
-          return yield* Effect.never;
+          return yield* Effect.forever(Effect.sleep("1 second"));
         })
       )
     );
