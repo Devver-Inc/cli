@@ -19,15 +19,11 @@ jobs:
     name: Test (${{ matrix.os }})
     needs: build
     if: needs.build.outputs.runtime == 'true'
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            runner: ubuntu-latest
-          - os: macos-latest
-            runner: blacksmith-6vcpu-macos-26
+        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -52,11 +48,11 @@ jobs:
 
   build:
     name: Build Check
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     outputs:
       runtime: ${{ steps.changes.outputs.runtime }}
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
