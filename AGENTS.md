@@ -17,6 +17,7 @@ In descending order of importance
 
 ## Architecture
 
+- POSIX standalone packaging shares one Bun runtime in `devver`; `cli/standalone.ts` selects CLI or server startup. Keep `servers/<version>/devver-server` as the relative shell launcher, and pin an independent copy of the combined executable under that filename for each new instance. Existing pinned binaries remain untouched. npm omits hard-link entries during extraction, so archive hard links cannot replace the launcher. Build and verify with CI's Bun 1.5 or newer; Bun 1.4 miscompiles the combined WebSocket re-export. Archive assembly enforces a 180 MB compressed platform budget before publishing.
 - Read [ARCHITECTURE.md](./ARCHITECTURE.md) for how the system fits together; this file holds the rules that govern changing it.
 - CLI key-value state uses Effect persistence in `cli-state/` under the Devver data root, separate from server state. The former Flystorage files have no migration or fallback; keep the filesystem store isolated so clearing it cannot delete server instances or installations.
 - Deep module entry points and import seams: read [packages/README.md](./packages/README.md) before adding or importing a package. The CLI and server each have one lightweight root `index.ts`. Their `exports` maps declare the public files, including the separate server `main`, CLI `tui`, and CLI `windows-supervision` subpaths. `bun run lint:boundaries` uses Bun's TypeScript parser and fails when no package sources are scanned; dependency-cruiser silently checked zero modules under TypeScript 7.

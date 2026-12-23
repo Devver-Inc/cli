@@ -70,6 +70,11 @@ function executableHeader(path: string): Buffer {
 function stage(target: (typeof targets)[number], destination: string) {
   const filename = `devver-cli-${target.archive}.tar.gz`;
   const archive = join(input, filename);
+  if (lstatSync(archive).size > 180_000_000) {
+    throw new Error(
+      `Standalone archive exceeds the npm size budget: ${filename}`
+    );
+  }
   const checksum = readFileSync(`${archive}.sha256`, "utf-8");
   const match = /^(?<hash>[a-f0-9]{64}) {2}(?<name>[^\r\n]+)\r?\n?$/u.exec(
     checksum
@@ -124,6 +129,16 @@ function stage(target: (typeof targets)[number], destination: string) {
     );
   } else {
     for (const member of members.filter((item) => !item.endsWith("-LICENSE"))) {
+      if (member === `servers/${pkg.version}/devver-server`) {
+        if (
+          !readFileSync(join(destination, member)).equals(
+            readFileSync(new URL("standalone-server.sh", import.meta.url))
+          )
+        ) {
+          throw new Error(`Invalid server launcher in ${filename}`);
+        }
+        continue;
+      }
       const header = executableHeader(join(destination, member));
       const isMachO = header.equals(Buffer.from([0xcf, 0xfa, 0xed, 0xfe]));
       const isElf = header.equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]));

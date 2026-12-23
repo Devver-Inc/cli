@@ -129,9 +129,7 @@ test("installed npm bin pins and starts its server after the CLI exits", async (
       "node_modules",
       "@devver-inc",
       `cli-${process.platform}-${process.arch}`,
-      "servers",
-      pkg.version,
-      "devver-server"
+      "devver"
     );
     for (const name of ["installed", "second"]) {
       const created = runInstalled("new", "server", name);
@@ -162,7 +160,7 @@ test("installed npm bin pins and starts its server after the CLI exits", async (
         true
       );
       if (name === "installed") {
-        appendFileSync(packagedServer, "\n// subsequent local build\n");
+        appendFileSync(packagedServer, "\n");
       }
     }
     const listed = runInstalled("server", "list");

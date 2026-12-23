@@ -19,7 +19,7 @@ const target = `${process.platform}-${process.arch}`;
 const supported = target === "darwin-arm64" || target === "linux-x64";
 const platform = join(repo, "packages", `cli-${target}`);
 const decodePack = Schema.decodeUnknownSync(
-  Schema.Array(Schema.Struct({ filename: Schema.String }))
+  Schema.Array(Schema.Struct({ filename: Schema.String, size: Schema.Finite }))
 );
 
 const npmExecutable = () => {
@@ -53,8 +53,11 @@ const pack = (
     }
   );
   expect(result.exitCode, result.stderr.toString()).toBe(0);
-  return decodePack(JSON.parse(result.stdout.toString())).map(({ filename }) =>
-    join(destination, filename)
+  return decodePack(JSON.parse(result.stdout.toString())).map(
+    ({ filename, size }) => {
+      expect(size).toBeLessThanOrEqual(180_000_000);
+      return join(destination, filename);
+    }
   );
 };
 
