@@ -25,9 +25,13 @@ A **deployment** is a pinned Git revision, built and served under its own hostna
 
 The workspace root `package.json` is the canonical installed version. `packages/README.md` defines the package import seams and the CLI core/infra import direction that `bun run lint:boundaries` enforces with Bun's TypeScript parser; dependency-cruiser cannot scan TypeScript 7 and previously reported success with zero modules.
 
+POSIX packages embed Bun once in `devver`. The build dispatcher `packages/cli/src/cli/standalone.ts` invokes either the CLI or the foreground server in that process. `servers/<version>/devver-server` is a shell launcher that resolves its packaged `devver` by relative path and selects server mode. No startup download or installed runtime is required. Archive assembly verifies the launcher's exact content and rejects compressed platform archives above 180 MB before npm publishing.
+
+New supervised instances pin an independent copy of the combined executable as `installations/<version>/<instanceId>/devver-server`; its filename selects server mode without the launcher or the original installation. Each pin therefore includes the CLI code as well as the server. Existing pins retain their old executable and need no migration. The server remains a separate foreground process with its own scope and lifecycle.
+
 ## The CLI process
 
-`packages/cli/src/cli/index.ts` is the sole executable entrypoint. The workspace API in `packages/cli/index.ts` has no startup code and does not import the OpenTUI renderer or Windows supervisor. The command tree is `effect/cli`; `NodeRuntime.runMain` renders failures and sets the exit status. Only expected, already-worded errors (`DeployAbortError`, `ServerCreateError`, `ServerLifecycleError`, `UpdateError`) are printed at the process edge and marked reported, so everything else keeps its runtime diagnostics.
+`packages/cli/src/cli/index.ts` owns CLI startup, called directly from source or by the standalone dispatcher. The workspace API in `packages/cli/index.ts` has no startup code and does not import the OpenTUI renderer or Windows supervisor. The command tree is `effect/cli`; `NodeRuntime.runMain` renders failures and sets the exit status. Only expected, already-worded errors (`DeployAbortError`, `ServerCreateError`, `ServerLifecycleError`, `UpdateError`) are printed at the process edge and marked reported, so everything else keeps its runtime diagnostics.
 
 Inside `packages/cli/src/`:
 

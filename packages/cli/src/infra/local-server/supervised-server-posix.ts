@@ -65,7 +65,9 @@ export async function pinServer(parent: string, instanceId: string) {
     const staging = join(pinnedInstance, `.server-${randomUUID()}`);
     const handle = await open(staging, "wx", FILE_MODE);
     try {
-      await handle.writeFile(await readFile(source));
+      await handle.writeFile(
+        await readFile(name === serverName && !npm ? process.execPath : source)
+      );
       await handle.sync();
       try {
         await link(staging, destination);

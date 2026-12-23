@@ -22,6 +22,7 @@ export async function packagedToolsDirectory() {
   for (const candidate of [
     import.meta.dirname,
     dirname(process.execPath),
+    join(dirname(process.execPath), "servers", pkg.version),
     join(import.meta.dirname, "..", "..", "..", "servers", pkg.version),
     join(
       import.meta.dirname,

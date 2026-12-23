@@ -12,13 +12,13 @@ test("compiled standalone entrypoints run even when import.meta.main is false", 
   try {
     for (const [source, name, args, expected] of [
       [
-        "packages/cli/src/cli/index.ts",
+        "packages/cli/src/cli/standalone.ts",
         "devver",
         ["--version"],
         `devver v${pkg.version}`,
       ],
       [
-        "packages/server/src/main.ts",
+        "packages/cli/src/cli/standalone.ts",
         "devver-server",
         [],
         "Usage: devver-server",
@@ -41,7 +41,6 @@ test("compiled standalone entrypoints run even when import.meta.main is false", 
           "DEVVER_NODE_SQLITE=false",
           "--define",
           'process.env.OPENTUI_LIBC="glibc"',
-          "--minify-syntax",
           "--external=@effect/sql-sqlite-node/SqliteClient",
         ],
         { cwd: repo, stdout: "pipe", stderr: "pipe" }
