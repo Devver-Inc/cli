@@ -147,44 +147,27 @@ const RecordRows = Schema.Array(
 );
 type RecordRow = (typeof RecordRows.Type)[number];
 
-function records(root: string) {
-  const instance = join(
-    root,
-    "devver",
-    "servers",
-    "verify-static",
-    "deployments.sqlite"
-  );
-  if (!existsSync(instance)) {
-    return undefined;
+async function records(url: string) {
+  const response = await body(`${url}/deployments`);
+  if (response.status !== 200) {
+    throw new Error(
+      `Deployment listing failed: ${response.status} ${response.text}`
+    );
   }
-  try {
-    const db = new Database(instance, { readonly: true });
-    try {
-      return Schema.decodeUnknownSync(RecordRows)(
-        db.query("SELECT deploymentId, status, stage FROM deployments").all()
-      );
-    } finally {
-      db.close();
-    }
-  } catch {
-    return undefined;
-  }
+  return Schema.decodeSync(Schema.fromJsonString(RecordRows))(response.text);
 }
 
 async function waitForRecord(
-  root: string,
+  url: string,
   accept: (rows: readonly RecordRow[]) => boolean
 ) {
   const deadline = Date.now() + 60_000;
   let observed = "none";
   while (Date.now() < deadline) {
-    const rows = records(root);
-    if (rows !== undefined) {
-      observed = JSON.stringify(rows);
-      if (accept(rows)) {
-        return rows;
-      }
+    const rows = await records(url);
+    observed = JSON.stringify(rows);
+    if (accept(rows)) {
+      return rows;
     }
     await Bun.sleep(10);
   }
@@ -211,14 +194,30 @@ test("a killed static deploy resumes to ready and same-commit deployments stay d
       stdout: "pipe",
       stderr: "pipe",
     });
-    const preparing = await waitForRecord(ws.root, (rows) =>
-      rows.some((row) => row.status === "preparing")
-    );
-    first.child.kill(9);
-    await first.child.exited;
-    await Promise.race([deploying.exited, Bun.sleep(2000)]);
-    deploying.kill();
-    await deploying.exited;
+    const completed = Promise.all([
+      deploying.exited,
+      new Response(deploying.stdout).text(),
+      new Response(deploying.stderr).text(),
+    ]).then(([status, out, err]) => {
+      throw new Error(
+        `Deploy exited before interruption (${status}): ${out}${err}`
+      );
+    });
+    let preparing: readonly RecordRow[];
+    try {
+      preparing = await Promise.race([
+        waitForRecord(first.url, (rows) =>
+          rows.some((row) => row.status === "preparing")
+        ),
+        completed,
+      ]);
+    } finally {
+      first.child.kill(9);
+      await first.child.exited;
+      await Promise.race([deploying.exited, Bun.sleep(2000)]);
+      deploying.kill();
+      await deploying.exited;
+    }
 
     const journal = join(ws.root, "devver", "servers", name, "workflow.sqlite");
     expect(existsSync(journal)).toBe(true);
@@ -228,7 +227,7 @@ test("a killed static deploy resumes to ready and same-commit deployments stay d
 
     const restart = await foreground(ws.env, name);
     try {
-      const resumed = await waitForRecord(ws.root, (rows) =>
+      const resumed = await waitForRecord(restart.url, (rows) =>
         rows.some(
           (row) =>
             row.deploymentId === interrupted?.deploymentId &&
@@ -264,7 +263,7 @@ test("a killed static deploy resumes to ready and same-commit deployments stay d
       expect(second.status, second.output).toBe(0);
 
       const repeat = await waitForRecord(
-        ws.root,
+        restart.url,
         (rows) => rows.filter((row) => row.status === "ready").length === 2
       );
       expect(new Set(repeat.map((row) => row.deploymentId)).size).toBe(2);
@@ -290,7 +289,7 @@ test("a killed static deploy resumes to ready and same-commit deployments stay d
       await restart.child.exited;
       const recovery = await foreground(ws.env, name);
       try {
-        await waitForRecord(ws.root, (rows) =>
+        await waitForRecord(recovery.url, (rows) =>
           rows.some(
             (row) =>
               row.deploymentId === served.deploymentId && row.status === "ready"
@@ -373,7 +372,7 @@ test("restart preserves a resumed process while restoring older ready workloads"
       }
       expect(existsSync(marker)).toBe(true);
       expect(readFileSync(marker, "utf-8")).toBe("started");
-      const preparing = await waitForRecord(ws.root, (rows) =>
+      const preparing = await waitForRecord(first.url, (rows) =>
         rows.some((row) => row.status === "preparing")
       );
       const interrupted = preparing.find((row) => row.status === "preparing");
@@ -385,7 +384,7 @@ test("restart preserves a resumed process while restoring older ready workloads"
       const restart = await foreground(ws.env, name);
       try {
         await waitForRecord(
-          ws.root,
+          restart.url,
           (rows) =>
             rows.length === 3 && rows.every((row) => row.status === "ready")
         );
