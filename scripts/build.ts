@@ -12,9 +12,26 @@ import pkg from "../package.json";
 import { buildDefines } from "./stamp";
 import { packageStaticTools } from "./static-tools";
 
+const host = process.platform === "win32" ? "windows" : process.platform;
+const target = process.argv[2] ?? `bun-${host}-${process.arch}`;
+if (
+  target !== "bun-darwin-arm64" &&
+  target !== "bun-linux-x64" &&
+  target !== "bun-windows-x64"
+) {
+  throw new Error(`Unsupported standalone target: ${target}`);
+}
+const platform = (
+  {
+    "bun-darwin-arm64": "darwin",
+    "bun-linux-x64": "linux",
+    "bun-windows-x64": "win32",
+  } as const
+)[target];
+
 const config: Bun.BuildConfig = {
   entrypoints: ["./packages/cli/src/cli/standalone.ts"],
-  compile: { outfile: "devver" },
+  compile: { target, outfile: "devver" },
   define: {
     ...buildDefines("standalone"),
     DEVVER_STANDALONE_ENTRY: "true",
@@ -35,8 +52,8 @@ if (!result.success) {
 
 rmSync("servers", { recursive: true, force: true });
 mkdirSync(`servers/${pkg.version}`, { recursive: true });
-await packageStaticTools(`servers/${pkg.version}`);
-if (process.platform === "win32") {
+await packageStaticTools(`servers/${pkg.version}`, platform);
+if (platform === "win32") {
   copyFileSync("devver.exe", `servers/${pkg.version}/devver-server.exe`);
 } else {
   writeFileSync(

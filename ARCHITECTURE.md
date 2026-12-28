@@ -130,6 +130,8 @@ The runtime only sees resolved values: `deployment/resources.ts` passes composit
 
 `bun run build` produces the standalone CLI and a version-matched server; `bun run build:npm` assembles the npm packages from both CI standalone archives and their checksums, verifying before extracting and never downloading at install time. Standalone archives contain `devver` and `servers/<version>/devver-server`, a relative layout preserved by the platform packages and by Homebrew.
 
+`bun run build bun-darwin-arm64` cross-compiles on Ubuntu after `bun install --frozen-lockfile --os='*' --cpu='*'`. The compiler embeds OpenTUI's macOS native library, and the static-tool packager selects macOS Pitchfork, Ferron, Aube and fnox by target rather than host. Nightly builds both platforms on Ubuntu, then downloads and verifies the exact Mac archive on ARM64 macOS before npm publication. The native smoke script checks version/help, bundled tools, server identity, a static deployment and OpenTUI rendering and exit with Node and Bun absent from the child PATH. Full native macOS CI remains separate from this artifact check.
+
 `main` is the stable line and `develop` the nightly one. Every PR carries a Changeset; `bun run check:version` fails on drift across manifests and locks. Prerelease workflows may not tag `v*`, move npm `latest`, or touch Homebrew.
 
 `bun run check` and `bun run typecheck` stay green with zero warnings. The [CLI verification skill](./.pi/skills/verify-devver-cli/SKILL.md) drives an isolated CLI and foreground server for the flows it covers and retains its proof.
