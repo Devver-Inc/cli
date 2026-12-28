@@ -171,24 +171,11 @@ async function zipMember(archivePath: string, member: string, into: string) {
   return Buffer.from(extracted.stdout);
 }
 
-export async function packageStaticTools(destination: string) {
-  const { platform, arch } = process;
-  if (
-    (platform === "darwin" && arch !== "arm64") ||
-    ((platform === "linux" || platform === "win32") && arch !== "x64")
-  ) {
-    throw new Error("No pinned static tools for this release platform");
-  }
-  let target;
-  if (platform === "darwin") {
-    target = artifacts.darwin;
-  } else if (platform === "linux") {
-    target = artifacts.linux;
-  } else if (platform === "win32") {
-    target = artifacts.win32;
-  } else {
-    throw new Error("No pinned static tools for this release platform");
-  }
+export async function packageStaticTools(
+  destination: string,
+  platform: keyof typeof artifacts
+) {
+  const target = artifacts[platform];
   const temporary = await mkdtemp(join(tmpdir(), "devver-static-tools-"));
   try {
     const [
