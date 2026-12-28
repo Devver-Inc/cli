@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+    inputs:
+      macos_capacity_exception:
+        description: Owner-approved exception to publish this run without GitHub Mac verification
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +28,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: develop
+      - name: Record the owner-approved Mac capacity exception
+        if: github.event_name == 'workflow_dispatch' && inputs.macos_capacity_exception
+        run: echo '::warning::GitHub Mac verification is waived for this run. Ubuntu validation remains required.'
       - name: Skip when develop matches the last published nightly
         id: changes
         env:
@@ -122,6 +130,7 @@ jobs:
 
   verify-macos:
     needs: [prepare, binary]
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.macos_capacity_exception) }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -144,6 +153,10 @@ jobs:
 
   npm:
     needs: [prepare, binary, verify-macos]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.binary.result == 'success' &&
+          (needs.verify-macos.result == 'success' ||
+           (github.event_name == 'workflow_dispatch' && inputs.macos_capacity_exception && needs.verify-macos.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -177,6 +190,7 @@ jobs:
 
   release:
     needs: [prepare, binary, npm]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.binary.result == 'success' && needs.npm.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
